@@ -36,19 +36,20 @@ function drillKeys(rep, list, follow = 0) {
 
 const COLOR = { white: 'Weiß', black: 'Schwarz' };
 
-export function CompareView({ db, go, train, setSettings, update, openRep, fixedRep, noTitle }) {
+export function CompareView({ db, go, train, setSettings, update, openRep, fixedRep, fixedColor, noTitle }) {
   const s = db.settings;
   // Pro Farbe ein aktives Repertoire (gespeicherte Wahl, sonst das erste dieser Farbe).
-  // fixedRep: das Repertoire ist außen gewählt (Seite „Lücken finden“), dann ohne eigene Auswahl.
+  // fixedRep/fixedColor: Repertoire und Farbe sind außen gewählt (Seite „Lücken finden“), dann ohne eigene Auswahl.
+  const outside = !!(fixedRep || fixedColor);
   const active = color => {
-    if (fixedRep) return fixedRep.color === color ? fixedRep : null;
+    if (outside) return fixedRep && fixedRep.color === color ? fixedRep : null;
     const mine = db.repertoires.filter(r => r.color === color);
     return mine.find(r => r.id === (s.compare || {})[color]) || mine[0] || null;
   };
   const reps = { white: active('white'), black: active('black') };
   const [sideState, setSide] = useState(reps.white || !reps.black ? 'white' : 'black');
-  const side = fixedRep ? fixedRep.color : sideState;
-  const title = fixedRep || noTitle ? null : html`<h1>Meine Partien auswerten</h1>`;
+  const side = fixedColor || (fixedRep ? fixedRep.color : sideState);
+  const title = outside || noTitle ? null : html`<h1>Meine Partien auswerten</h1>`;
   const stats = color => html`<${StatsView} games=${db.games} color=${color} db=${db} setSettings=${setSettings} openRep=${openRep} />`;
   const [tab, setTab] = useState('you');
   const [sel, setSel] = useState(null);
@@ -96,8 +97,8 @@ export function CompareView({ db, go, train, setSettings, update, openRep, fixed
   };
 
   const head = html`${title}
-    ${fixedRep
-      ? html`<p class="muted">Wo bist du in deinen ${COLOR[side]}-Partien von „${fixedRep.name}“ abgewichen, und welche Gegnerzüge fehlen dir noch? (${gamesAs(side)} Partien mit ${COLOR[side]})</p>`
+    ${outside
+      ? fixedRep && html`<p class="muted">Wo bist du in deinen ${COLOR[side]}-Partien von „${fixedRep.name}“ abgewichen, und welche Gegnerzüge fehlen dir noch? (${gamesAs(side)} Partien mit ${COLOR[side]})</p>`
       : html`<p class="muted">Wo bist du in deinen Partien von deinem Repertoire abgewichen, und welche Gegnerzüge fehlen dir noch?</p>
         <p class="muted">Lege fest, welches Repertoire für deine Weiß- und welches für deine Schwarzpartien gilt. Klicke eine Farbe an, um deren Auswertung zu sehen.</p>
         <div class="grid2">${picker('white')}${picker('black')}</div>`}

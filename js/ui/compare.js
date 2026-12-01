@@ -48,7 +48,8 @@ export function CompareView({ db, go, train, setSettings, update, openRep, fixed
   };
   const reps = { white: active('white'), black: active('black') };
   const [sideState, setSide] = useState(reps.white || !reps.black ? 'white' : 'black');
-  const side = fixedColor || (fixedRep ? fixedRep.color : sideState);
+  // Ganz ohne Repertoire schaltet die Seite selbst zwischen den Farben um (nur Statistik)
+  const side = fixedColor && db.repertoires.length ? fixedColor : fixedRep ? fixedRep.color : sideState;
   const title = outside || noTitle ? null : html`<h1>Meine Partien auswerten</h1>`;
   const stats = color => html`<${StatsView} games=${db.games} color=${color} db=${db} setSettings=${setSettings} openRep=${openRep} />`;
   const [tab, setTab] = useState('you');

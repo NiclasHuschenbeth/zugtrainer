@@ -313,6 +313,11 @@ coords.squares:nth-of-type(odd) :nth-child(odd), coords.squares:nth-of-type(even
 label.check { flex-direction: row; align-items: center; gap: .4rem; cursor: pointer; color: var(--muted); font-size: .85rem; }
 label.check input { accent-color: var(--primary); width: 16px; height: 16px; }
 .toggles { border-top: 1px solid var(--line); padding-top: .6rem; gap: 1rem; }
+.gear-btn { margin-left: auto; }
+.gear-btn.on { background: var(--line); }
+.play-settings { border-top: 1px solid var(--line); padding-top: .6rem; }
+.explain-wait { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.cm-hl { outline: 2px solid var(--accent, #2b7a5a); outline-offset: 3px; border-radius: 4px; }
 
 /* Abgleich: Repertoire pro Farbe */
 label.pick { cursor: pointer; color: var(--text); gap: .5rem; padding: 12px 14px; }

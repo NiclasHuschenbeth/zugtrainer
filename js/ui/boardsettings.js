@@ -48,6 +48,13 @@ export function BoardSettings({ settings, setSettings, onClose }) {
             <option value="fast">Schnell</option>
           </select>
         </label>
+        <label class="field">Erklärungstexte beim Training
+          <select value=${settings.explain === 'pause' || settings.explain === 'off' ? settings.explain : 'short'} onChange=${ev => setSettings({ explain: ev.target.value })}>
+            <option value="short">Kurz zeigen (Zeit je nach Länge)</option>
+            <option value="pause">Anhalten, bis ich „Weiter“ drücke</option>
+            <option value="off">Nicht zeigen</option>
+          </select>
+        </label>
         <label class="field">Zugeingabe
           <select value=${settings.moveInput || 'both'} onChange=${ev => setSettings({ moveInput: ev.target.value })}>
             <option value="both">Ziehen oder anklicken</option>

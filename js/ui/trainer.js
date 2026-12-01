@@ -15,6 +15,12 @@ import { Board } from './board.js';
  *  review / practice: nur "quiz".
  * Gegnerzüge und nicht abgefragte eigene Züge werden automatisch gespielt.
  */
+/** Faktor für alle automatischen Pausen (Einstellung „Tempo der vorgespielten Züge“). */
+export const TEMPO = { slow: 2.5, normal: 1, fast: 0.5 };
+
+/** Erklärungstexte beim Training: kurz zeigen (Lesezeit nach Länge), anhalten bis „Weiter“, oder aus. */
+export const explainOf = s => (s.explain === 'pause' || s.explain === 'off' ? s.explain : 'short');
+
 class Engine {
   constructor(o) {
     Object.assign(this, o);
@@ -29,7 +35,7 @@ class Engine {
   }
 
   later(fn, ms) {
-    const tempo = { slow: 1.7, fast: 0.55 }[this.opts().tempo] || 1; // Tempo der vorgespielten Züge
+    const tempo = TEMPO[this.opts().tempo] || 1; // Tempo der vorgespielten Züge
     const t = setTimeout(() => {
       this.timers.delete(t);
       if (!this.dead) fn();
@@ -77,6 +83,7 @@ class Engine {
     this.phase = kind;
     this.errors = new Set();
     this.waiting = false;
+    this.paused = false;
     const start = kind === 'teach' ? 0 : Math.max(0, this.first - 1);
     this.i = start;
     this.shown = start;
@@ -118,6 +125,33 @@ class Engine {
     return [{ orig: n.from, dest: n.to, brush: 'green' }];
   }
 
+  /** Darf der Kommentar zu Zug idx jetzt gezeigt werden? Nicht, wenn direkt danach abgefragt wird (er könnte die Antwort verraten). */
+  commentVisible(idx) {
+    const n = this.line.nodes[idx];
+    if (!n || !n.comment || explainOf(this.opts()) === 'off') return false;
+    return !(this.phase === 'quiz' && idx + 1 === this.i && this.ask.has(this.i));
+  }
+
+  /** Nach einem gezeigten Zug weitermachen: bei Erklärungstext länger warten oder anhalten. */
+  continueAfter(idx, base) {
+    if (!this.commentVisible(idx)) return this.later(() => this.step(), base);
+    if (explainOf(this.opts()) === 'pause') {
+      this.paused = true;
+      this.onChange();
+      return;
+    }
+    const len = this.line.nodes[idx].comment.length;
+    this.later(() => this.step(), Math.max(base, Math.min(10000, 1500 + 45 * len)));
+  }
+
+  /** Nach dem Anhalten bei einem Erklärungstext weiter. */
+  resume() {
+    if (!this.paused) return;
+    this.paused = false;
+    this.onChange();
+    this.later(() => this.step(), 150);
+  }
+
   /** Nur die Figur markieren, die zieht. */
   pieceShape() {
     return [{ orig: this.line.nodes[this.i].from, brush: 'green' }];
@@ -135,7 +169,7 @@ class Engine {
       this.playNode(this.i);
       this.i++;
       this.onChange();
-      this.later(() => this.step(), this.phase === 'teach' ? 700 : 500);
+      this.continueAfter(this.i - 1, this.phase === 'teach' ? 700 : 500);
     }
   }
 
@@ -160,7 +194,7 @@ class Engine {
       this.playNode(i);
       this.i++;
       this.onChange();
-      this.later(() => this.step(), 450);
+      this.continueAfter(i, 450);
       return;
     }
 
@@ -211,7 +245,7 @@ class Engine {
     this.cg.setAutoShapes(n.shapes || []);
     this.i++;
     this.onChange();
-    this.later(() => this.step(), 1400);
+    this.continueAfter(this.i - 1, 1400);
   }
 
   passDone() {
@@ -259,6 +293,7 @@ export function Trainer({ rep, progress, mode, chapter, focusKey, visits, settin
   const eng = useRef(null);
   // Umschalten von „Neue Züge erst vorspielen“ wirkt erst ab der nächsten Variante: kurz sagen (bis dahin sichtbar)
   const [teachNote, setTeachNote] = useState(null); // Variantennummer beim Umschalten
+  const [gear, setGear] = useState(false); // Rädchen: Erklärungen + Tempo
   const gradeRef = useRef(onGrade);
   gradeRef.current = onGrade;
 
@@ -288,7 +323,11 @@ export function Trainer({ rep, progress, mode, chapter, focusKey, visits, settin
   useEffect(() => {
     const h = ev => {
       const e = eng.current;
-      if (e && e.phase === 'lineDone' && (ev.key === 'Enter' || ev.key === ' ')) {
+      if (!e || (ev.key !== 'Enter' && ev.key !== ' ') || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test((ev.target && ev.target.tagName) || '')) return;
+      if (e.paused) {
+        ev.preventDefault();
+        e.resume();
+      } else if (e.phase === 'lineDone') {
         ev.preventDefault();
         e.next();
       }
@@ -357,8 +396,31 @@ export function Trainer({ rep, progress, mode, chapter, focusKey, visits, settin
         </label>`}
         ${mode === 'learn' && teachNote !== null && e && e.taskNo === teachNote && !finished && html`<span class="msg info small teach-note">${settings.teach ? 'Vorspielen ist an' : 'Vorspielen ist aus'} – gilt ab der nächsten Variante.</span>`}
         <label class="check"><input type="checkbox" checked=${settings.sound} onChange=${ev => setSettings({ sound: ev.target.checked })} /> Ton</label>
+        <button class=${`btn ghost small gear-btn ${gear ? 'on' : ''}`} aria-expanded=${gear} title="Erklärungen und Tempo" onClick=${() => setGear(!gear)}>⚙ Ablauf</button>
       </div>
+      ${gear && html`<${PlaySettings} settings=${settings} setSettings=${setSettings} />`}
     </div>
+  </div>`;
+}
+
+/** Erklärungstexte und Tempo, aufklappbar unter dem Rädchen im Training (gleiche Einstellungen wie unter „Brett“). */
+export function PlaySettings({ settings, setSettings }) {
+  return html`<div class="play-settings stack tight">
+    <label class="field">Erklärungstexte
+      <select value=${explainOf(settings)} onChange=${ev => setSettings({ explain: ev.target.value })}>
+        <option value="short">Kurz zeigen (Zeit je nach Länge)</option>
+        <option value="pause">Anhalten, bis ich „Weiter“ drücke</option>
+        <option value="off">Nicht zeigen</option>
+      </select>
+    </label>
+    <label class="field">Tempo der vorgespielten Züge
+      <select value=${settings.tempo || 'normal'} onChange=${ev => setSettings({ tempo: ev.target.value })}>
+        <option value="slow">Langsam</option>
+        <option value="normal">Normal</option>
+        <option value="fast">Schnell</option>
+      </select>
+    </label>
+    <div class="muted small">Gilt beim Lernen, Wiederholen und Üben. Alle Erklärungen findest du auch im Repertoire beim Durchklicken der Varianten.</div>
   </div>`;
 }
 
@@ -392,11 +454,16 @@ function Status({ e, rep }) {
     prompt = e.lineOk
       ? html`<div class="msg ok">Variante fehlerfrei gespielt.</div>`
       : html`<div class="msg bad">Variante mit Fehlern – sie kommt bald wieder dran.</div>`;
+  } else if (e.paused) {
+    prompt = html`<div class="msg info explain-wait">
+      <span>Lies die Erklärung in Ruhe.</span>
+      <button class="btn primary small" onClick=${() => e.resume()}>Weiter ⏎</button>
+    </div>`;
   } else if (e.waiting && e.phase === 'teach') {
     const n = e.line.nodes[e.i];
     prompt = html`<div class="msg teach">
       <div>Neuer Zug: spiele <b>${moveText(e.fenBefore(e.i), n.san)}${n.glyph || ''}</b></div>
-      ${n.comment && html`<p>${n.comment}</p>`}
+      ${n.comment && explainOf(e.opts()) !== 'off' && html`<p>${n.comment}</p>`}
     </div>`;
   } else if (e.waiting) {
     prompt = html`<div class="msg ask">Du bist am Zug (${rep.color === 'white' ? 'Weiß' : 'Schwarz'}). Was ist der Repertoirezug?</div>`;
@@ -421,9 +488,10 @@ function MoveList({ e, line }) {
   const n = line.nodes[i];
   const before = i ? line.nodes[i - 1].fen : line.startFen;
   const asking = e && e.waiting && e.phase === 'quiz';
+  const off = e && explainOf(e.opts()) === 'off';
   return html`<div class="movelist last-only">
     <div class="small muted">Letzter Zug</div>
     <b class="mv-last">${moveText(before, n.san)}${n.glyph || ''}</b>
-    ${n.comment && !asking && html`<p class="cm">${n.comment}</p>`}
+    ${n.comment && !asking && !off && html`<p class=${`cm ${e && e.paused ? 'cm-hl' : ''}`}>${n.comment}</p>`}
   </div>`;
 }

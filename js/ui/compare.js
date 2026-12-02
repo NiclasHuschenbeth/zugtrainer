@@ -1,13 +1,12 @@
 import { html, useMemo, useState } from 'preact';
 import { de } from '../lib/repertoire.js';
 import { compare } from '../lib/analysis.js';
-import { outcomeFor } from '../lib/games.js';
+import { dateLabel, outcomeFor } from '../lib/games.js';
 import { derived, epdOf, moveLabel, moveText } from '../lib/repertoire.js';
 import { Board } from './board.js';
-import { GamesView } from './games.js';
+import { GameLink, GamesView } from './games.js';
 import { StatsView } from './stats.js';
 
-const gameLink = (g, ply) => (g.source === 'lichess' ? `${g.url}${g.userColor === 'black' ? '/black' : ''}#${ply}` : g.url);
 const opponent = g => (g.userColor === 'white' ? g.black : g.white);
 const sans = list => list.map(e => de(e.san)).join(' oder ');
 
@@ -195,8 +194,8 @@ function Detail({ e, rep, train }) {
     <ul class="games">
       ${e.rows.slice(0, 10).map(({ game, res }) => html`<li>
         <span class=${`res ${outcomeFor(game)}`}>${game.result.replace('1/2-1/2', '½-½')}</span>
-        <a href=${gameLink(game, res.ply)} target="_blank" rel="noopener">gegen ${opponent(game)} ↗</a>
-        <span class="muted small">${new Date(game.date).toLocaleDateString('de-DE')} · ${game.speed}</span>
+        <${GameLink} game=${game} ply=${res.ply}>gegen ${opponent(game)}</${GameLink}>
+        <span class="muted small">${[dateLabel(game), game.speed].filter(Boolean).join(' · ')}</span>
       </li>`)}
     </ul>
     ${e.rows.length > 10 && html`<div class="muted small">… und ${e.rows.length - 10} weitere</div>`}
@@ -225,11 +224,11 @@ function GameTable({ rows }) {
       <thead><tr><th>Datum</th><th>Gegner</th><th>Ergebnis</th><th>Erste Abweichung</th><th></th></tr></thead>
       <tbody>
         ${rows.slice(0, limit).map(({ game, res }) => html`<tr>
-          <td>${new Date(game.date).toLocaleDateString('de-DE')}</td>
+          <td>${dateLabel(game) || '–'}</td>
           <td>${opponent(game)}</td>
           <td><span class=${`res ${outcomeFor(game)}`}>${game.result.replace('1/2-1/2', '½-½')}</span></td>
           <td>${verdict(res)}</td>
-          <td class="right"><a href=${gameLink(game, res.ply)} target="_blank" rel="noopener">Partie ↗</a></td>
+          <td class="right"><${GameLink} game=${game} ply=${res.ply}>Partie</${GameLink}></td>
         </tr>`)}
       </tbody>
     </table>

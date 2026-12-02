@@ -468,6 +468,37 @@ function App() {
     };
   }, []);
 
+  // Eigene PGN-Partie (Lücken finden) im Analyse-Brett öffnen, an der Stelle der Abweichung
+  useEffect(() => {
+    const onOpen = ev => {
+      const { game, ply } = ev.detail || {};
+      if (!game || !game.moves || !game.moves.length) return;
+      const cur = scratch.current && scratch.current.rep;
+      if (cur && cur.chapters.some(c => c.children && c.children.length) && !confirm('Die Partie ersetzt die Züge, die gerade im Analyse-Brett stehen. Fortfahren?')) return;
+      const q = v => String(v || '?').replace(/"/g, "'");
+      const text = `[White "${q(game.white)}"]
+[Black "${q(game.black)}"]
+[Result "${game.result}"]
+
+${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${game.result}
+`;
+      let chapters = [];
+      try {
+        chapters = parseRepertoirePgn(text);
+      } catch (e) {
+        chapters = [];
+      }
+      if (!chapters.length) return;
+      chapters[0].name = `${game.white} – ${game.black}`;
+      const n = Math.min(ply ? ply + 1 : 0, game.moves.length);
+      scratch.current = { rep: { id: 'analyse', name: 'Analyse', color: game.userColor || 'white', chapters: [chapters[0]] }, at: { ci: 0, path: Array(n).fill(0) } };
+      keepScratch();
+      setView({ name: 'analyse', nonce: Date.now() });
+    };
+    window.addEventListener('zt-open-game', onOpen);
+    return () => window.removeEventListener('zt-open-game', onOpen);
+  }, []);
+
   // Neue Ansicht: immer oben beginnen (sonst bleibt die Scrollposition der vorigen Seite stehen)
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -782,7 +813,7 @@ function App() {
     body = html`<${MaiaTest} onExit=${() => go('home')} />`;
   } else if (view.name === 'analyse') {
     // Freies Analysebrett: Notizblock, der im Browser gespeichert wird (bleibt beim Neuladen), nicht im Konto
-    body = html`<${Editor} key="analyse" rep=${scratch.current.rep} at=${scratch.current.at} settings=${db.settings} setSettings=${setSettings}
+    body = html`<${Editor} key=${`analyse${view.nonce || ''}`} rep=${scratch.current.rep} at=${scratch.current.at} settings=${db.settings} setSettings=${setSettings}
       saveRep=${r => { scratch.current = { ...scratch.current, rep: r }; keepScratch(); }}
       onPos=${at => { scratch.current = { ...scratch.current, at }; keepScratch(); }}
       onExit=${() => go('home')} free=${true} refs=${refOnly}

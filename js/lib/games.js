@@ -110,6 +110,105 @@ function fromChessCom(g, u) {
   };
 }
 
+// --- Eigene PGN-Datei (z. B. Turnierpartien am Brett, aus ChessBase exportiert) ---
+
+/** Namen vergleichbar machen: „Tunkel, Stefan“ = „Stefan Tunkel“ = „tunkel stefan“. */
+export const nameKey = n =>
+  String(n || '')
+    .toLowerCase()
+    .replace(/[.,;_]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .sort()
+    .join(' ');
+
+const BAD_NAMES = new Set(['', '?', '??', 'nn', 'n n']);
+
+/** PGN-Text lesen: alle Partien aus der Grundstellung mit mindestens einem Zug. */
+export function readPgnGames(text) {
+  const out = [];
+  let skipped = 0;
+  for (const p of parsePgn(String(text || '').replace(/^﻿/, ''))) {
+    const h = k => (p.headers.get(k) || '').trim();
+    const variant = h('Variant').toLowerCase();
+    const moves = [...p.moves.mainline()].map(d => d.san);
+    if ((h('FEN') && h('SetUp') !== '0') || (variant && variant !== 'standard') || !moves.length) {
+      skipped++;
+      continue;
+    }
+    const dm = h('Date').match(/^(\d{4})\.(\d\d|\?\?)\.(\d\d|\?\?)/);
+    const date = dm ? Date.UTC(+dm[1], dm[2] === '??' ? 0 : +dm[2] - 1, dm[3] === '??' ? 1 : +dm[3]) : 0;
+    // Nur Jahr (oder Monat) bekannt: so anzeigen statt eines erfundenen Tages
+    const dateText = dm && dm[2] === '??' ? dm[1] : dm && dm[3] === '??' ? `${+dm[2]}.${dm[1]}` : null;
+    const res = h('Result');
+    out.push({
+      white: h('White') || '?',
+      black: h('Black') || '?',
+      whiteElo: +h('WhiteElo') || null,
+      blackElo: +h('BlackElo') || null,
+      result: res === '1-0' || res === '0-1' ? res : '1/2-1/2',
+      date,
+      dateText,
+      event: h('Event').replace(/^\?$/, ''),
+      moves,
+    });
+  }
+  out.skipped = skipped;
+  return out;
+}
+
+/** Spielernamen nach Häufigkeit (für den Vorschlag „Das bist du“). */
+export function pgnNames(raw) {
+  const count = new Map();
+  for (const g of raw) {
+    for (const n of [g.white, g.black]) {
+      const k = nameKey(n);
+      if (BAD_NAMES.has(k)) continue;
+      const e = count.get(k) || { name: n, n: 0 };
+      e.n++;
+      count.set(k, e);
+    }
+  }
+  return [...count.values()].sort((a, b) => b.n - a.n);
+}
+
+const hash = s => {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+};
+
+/** Gelesene PGN-Partien für einen Spieler übernehmen (nur Partien, in denen er mitspielt). */
+export function pgnGamesFor(raw, name) {
+  const me = nameKey(name);
+  const games = [];
+  games.skipped = raw.skipped || 0;
+  games.notMine = 0;
+  for (const g of raw) {
+    const userColor = nameKey(g.white) === me ? 'white' : nameKey(g.black) === me ? 'black' : null;
+    if (!userColor) {
+      games.notMine++;
+      continue;
+    }
+    games.push({
+      id: `pgn:${hash([g.white, g.black, g.date, g.result, g.moves.join(' ')].join('|'))}`,
+      source: 'pgn',
+      url: null,
+      white: g.white,
+      black: g.black,
+      whiteElo: g.whiteElo,
+      blackElo: g.blackElo,
+      result: g.result,
+      date: g.date,
+      ...(g.dateText ? { dateText: g.dateText } : {}),
+      speed: g.event || 'Brett',
+      userColor,
+      moves: g.moves,
+    });
+  }
+  return games;
+}
+
 /** Neue Partien zu den gespeicherten hinzufügen (ohne Duplikate, neueste zuerst). */
 export function mergeGames(existing, incoming) {
   const byId = new Map(existing.map(g => [g.id, g]));
@@ -120,6 +219,9 @@ export function mergeGames(existing, incoming) {
   }
   return { games: [...byId.values()].sort((a, b) => b.date - a.date), added };
 }
+
+/** Datum zum Anzeigen ('' wenn unbekannt). */
+export const dateLabel = g => g.dateText || (g.date ? new Date(g.date).toLocaleDateString('de-DE') : '');
 
 export function outcomeFor(game) {
   if (game.result === '1/2-1/2') return 'd';

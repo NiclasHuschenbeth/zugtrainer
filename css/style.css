@@ -812,3 +812,5 @@ div.start-opt { cursor: default; }
 .gate { max-width: 560px; margin: 8vh auto 0; }
 .gate p { margin: 0; }
 .scrim-start { display: flex; flex-wrap: wrap; gap: .3rem .8rem; align-items: center; justify-content: space-between; }
+
+.pgn-import textarea { width: 100%; font-family: monospace; font-size: .85rem; }

@@ -76,8 +76,9 @@ function makeJudge() {
 }
 
 class Game {
-  constructor(rep, opts, onChange, onGrade) {
+  constructor(rep, opts, onChange, onGrade, startLine = null) {
     this.rep = rep;
+    this.startLine = startLine; // Start ab einer Stellung: { fen, sans } (Züge ab fen bis zur Startstellung)
     this.opts = opts; // () => ({ preset, token, sound })
     this.onChange = onChange;
     this.onGrade = onGrade;
@@ -105,6 +106,21 @@ class Game {
     this.mistakes = 0;
     this.thinking = false;
     this.loadingMaia = false;
+    if (this.startLine) {
+      // Start ab einer Stellung: Züge bis dorthin nachspielen (ohne Abfrage)
+      this.fen = this.startLine.fen;
+      this.startFen = this.fen;
+      for (const san of this.startLine.sans || []) {
+        const move = parseSan(posFromFen(this.fen), san);
+        if (!move) break;
+        this.apply(move);
+      }
+      // Steht die Stellung nicht im Repertoire: frei ab hier (etwas länger als nach dem Verlassen der Vorbereitung)
+      if (!this.index.get(epdOf(this.fen))) {
+        this.leave({ type: 'start', fen: this.fen });
+        this.freeLeft = FREE_MOVES + 2;
+      }
+    }
     this.sync();
     this.step();
   }
@@ -358,7 +374,7 @@ function useMaiaCached() {
   return v;
 }
 
-export function Scrim({ rep, reps = [], onSwitch, settings, setSettings, onGrade, onExit, onEdit }) {
+export function Scrim({ rep, reps = [], onSwitch, settings, setSettings, onGrade, onExit, onEdit, start = null }) {
   const [, force] = useReducer(x => x + 1, 0);
   const maiaCached = useMaiaCached();
   const [info, setInfo] = useState(null); // aufgeklappte Erklärung zu einem Gegner
@@ -381,7 +397,7 @@ export function Scrim({ rep, reps = [], onSwitch, settings, setSettings, onGrade
   const cg = useRef(null);
 
   useEffect(() => {
-    const g = new Game(rep, () => optsRef.current, force, (k, ok) => gradeRef.current(k, ok));
+    const g = new Game(rep, () => optsRef.current, force, (k, ok) => gradeRef.current(k, ok), start);
     g.onAuth = () => setSettings({ lichessToken: null });
     if (cg.current) cg.current.set({ orientation: rep.color });
     g.cg = cg.current;
@@ -410,6 +426,7 @@ export function Scrim({ rep, reps = [], onSwitch, settings, setSettings, onGrade
       ${left && left.type === 'rare' && html`<p>Seltener Zug: ${de(left.san)} steht nicht in deinem Repertoire (in ${pct < 1 ? 'unter 1' : pct} % der Partien gespielt).</p>`}
       ${left && left.type === 'novel' && html`<p>${de(left.san)} steht nicht in deinem Repertoire.</p>`}
       ${left && left.type === 'end' && html`<p>Deine Variante war zu Ende, danach hast du frei weitergespielt.</p>`}
+      ${left && left.type === 'start' && html`<p>Die Startstellung steht nicht in deinem Repertoire, du hast ab dort frei gespielt.</p>`}
       ${g.mistakes > 0 && html`<p class="small">${g.mistakes === 1 ? 'Ein Zug musste' : `${g.mistakes} Züge mussten`} nochmal probiert werden; ${g.mistakes === 1 ? 'er kommt' : 'sie kommen'} bald wieder in die Wiederholung.</p>`}
     </div>`;
   } else if (g.retry) {
@@ -468,6 +485,10 @@ export function Scrim({ rep, reps = [], onSwitch, settings, setSettings, onGrade
       <p class="muted small scrim-stay-hint">${settings.scrimStay !== false
         ? 'Solange dein Repertoire eine Antwort kennt, wählt der Gegner einen der Züge daraus. Endet die Variante, spielt er frei weiter.'
         : 'Der Gegner zieht wie in echten Partien, auch Züge, die dein Repertoire nicht behandelt. So findest du Lücken.'}</p>
+      ${g && g.startLine && html`<div class="msg info small scrim-start">
+        <span>Start ab Stellung${g.startLine.sans && g.startLine.sans.length ? html`: nach <b>${de(g.moves.slice(0, g.startLine.sans.length).join(' '))}</b>` : ''}${g.left && g.left.type === 'start' && g.moves.length === (g.startLine.sans || []).length ? ' – nicht in deinem Repertoire, du spielst frei.' : ''}</span>
+        <button class="link" onClick=${() => { g.startLine = null; g.start(); }}>Von vorn beginnen</button>
+      </div>`}
       <div class="status">${status}</div>
       ${g && g.moves.length > 0 && html`<div class="tree">${de(g.moves.join(' '))}</div>`}
       <div class="row trainer-actions">

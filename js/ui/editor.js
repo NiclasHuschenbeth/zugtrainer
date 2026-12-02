@@ -32,7 +32,7 @@ function useNarrow() {
   return narrow;
 }
 
-export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit, free, onPos, refs = [], ownReps = [], onSaveAs, onOpenRep }) {
+export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit, free, onPos, refs = [], ownReps = [], onSaveAs, onOpenRep, onScrim }) {
   const work = useRef(null);
   if (!work.current) work.current = structuredClone(rep);
   const w = work.current;
@@ -348,6 +348,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
         <button class="btn small" onClick=${forward} title="Zug vor (→)">▶</button>
         <button class="btn small" onClick=${toEnd} title="Zum Ende (↓)">⏭</button>
         <button class="btn small" onClick=${() => setFlipped(!flipped)} title="Brett drehen (F)">⇅ Drehen</button>
+        ${onScrim && html`<button class="btn small" onClick=${() => onScrim({ fen: chapter.startFen, sans: trail.map(n => n.san), color: orient, at: fen })} title="Eine Testpartie gegen Lichess-Spieler, Maia oder Stockfish ab dieser Stellung spielen">▶ Testpartie ab hier</button>`}
         <label class="check small" title="Zeigt die Züge, die an dieser Stelle schon im Repertoire stehen, als Pfeile"><input type="checkbox" checked=${arrows} onChange=${e => setSettings({ varArrows: e.target.checked })} /> Pfeile</label>
       </div>
       <${FenRow} fen=${fen} free=${free} onLoad=${loadFen} />

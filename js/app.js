@@ -776,7 +776,8 @@ function App() {
   } else if (view.name === 'combo') {
     body = html`<${ComboEditor} reps=${refOnly} combo=${null} progress=${db.progress} onCancel=${() => go('home')} onSave=${c => setView({ name: 'rep', repId: saveCombo(null, c) })} />`;
   } else if (vname === 'edit' && rep) {
-    body = html`<${Editor} key=${rep.id} rep=${rep} at=${view.at} focus=${view.focus} settings=${db.settings} setSettings=${setSettings} saveRep=${saveRep} onExit=${back} refs=${refOnly.filter(r => r.id !== rep.id)} />`;
+    body = html`<${Editor} key=${rep.id} rep=${rep} at=${view.at} focus=${view.focus} settings=${db.settings} setSettings=${setSettings} saveRep=${saveRep} onExit=${back} refs=${refOnly.filter(r => r.id !== rep.id)}
+      onScrim=${st => setView({ name: 'scrim', repId: rep.id, start: { fen: st.fen, sans: st.sans }, backTo: view })} />`;
   } else if (view.name === 'maia-test') {
     body = html`<${MaiaTest} onExit=${() => go('home')} />`;
   } else if (view.name === 'analyse') {
@@ -790,6 +791,13 @@ function App() {
         const id = addRepertoire({ name, color, chapters: chapters.map((c, i) => ({ ...c, name: chapters.length === 1 && c.name === 'Analyse' ? 'Kapitel 1' : c.name || `Kapitel ${i + 1}` })) });
         setView({ name: 'edit', repId: id, at, backTo: { name: 'analyse' } });
       }}
+      onScrim=${st => {
+        // Repertoire für die Testpartie: eines der Brettfarbe, möglichst eines, das diese Stellung kennt
+        const cand = refOnly.filter(r => r.color === st.color);
+        const pick = cand.find(r => findPosition(r, st.at)) || cand[0] || refOnly[0];
+        if (!pick) return alert('Für eine Testpartie brauchst du ein Repertoire.');
+        setView({ name: 'scrim', repId: pick.id, start: { fen: st.fen, sans: st.sans }, backTo: { name: 'analyse' } });
+      }}
       onOpenRep=${(id, fen) => {
         const r = vdb.repertoires.find(x => x.id === id);
         setView({ name: 'edit', repId: id, at: r ? findPosition(r, fen) : null, backTo: { name: 'analyse' } });
@@ -800,6 +808,7 @@ function App() {
       rep=${rep}
       reps=${refReps}
       onSwitch=${id => setView({ ...view, repId: id })}
+      start=${view.start || null}
       settings=${db.settings}
       setSettings=${setSettings}
       onGrade=${grade(rep.id, 'review')}

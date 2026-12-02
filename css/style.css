@@ -807,3 +807,7 @@ div.start-opt { cursor: default; }
 
 /* Maia-Messseite */
 .maia-raw { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+
+/* Zugangssperre (nur mit Kurs) */
+.gate { max-width: 560px; margin: 8vh auto 0; }
+.gate p { margin: 0; }

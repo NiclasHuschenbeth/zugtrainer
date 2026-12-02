@@ -17,6 +17,7 @@ import { setBoardPrefs } from './ui/board.js';
 import { ComboEditor } from './ui/combo.js';
 import { comboProgress, resolveCombo } from './lib/combo.js';
 import { BoardSettings } from './ui/boardsettings.js';
+import { Gate } from './ui/gate.js';
 import { CONFIG } from './config.js';
 import { AccountDialog } from './ui/account.js';
 import { cloudEnabled, currentSession, deleteAccount, fetchCourses, fetchCourseVersions, maySignedIn, onAuthChange, sendLoginLink, signOut, supabaseRemote, verifyCode } from './lib/cloud.js';
@@ -72,6 +73,9 @@ function App() {
   const [showBoard, setShowBoard] = useState(false);
   const [loginNote, setLoginNote] = useState(null); // Rückmeldung nach der Anmeldung: loading | found | none | error
   const [entitled, setEntitled] = useState([]); // freigeschaltete Kurse [{ id, name, color, version }] (vom letzten Abgleich)
+  // Zugangssperre (vorerst): nur mit mindestens einem freigeschalteten Kurs. 'unknown' bis zur ersten Prüfung nach der Anmeldung.
+  const [access, setAccess] = useState('unknown');
+  const [authChecked, setAuthChecked] = useState(false);
   const [choice, setChoice] = useState(null); // Kursauswahl offen: { first: bool }
   const [courseBusyAdd, setCourseBusyAdd] = useState(null);
   const firstLogin = useRef(false);
@@ -138,6 +142,8 @@ function App() {
       // Deshalb gilt: jede Änderung an einem Kurs in der Datenbank braucht version + 1.
       const list = await fetchCourseVersions();
       setEntitled(list);
+      setAccess(list.length ? 'ok' : 'none');
+      saveAccess(accountRef.current, list.length > 0);
       let cur = dbRef.current;
       const removed = { ...(cur.settings.coursesRemoved || {}) };
       const chosenBefore = !!cur.settings.coursesChosen;
@@ -407,6 +413,7 @@ function App() {
         const s = await currentSession().catch(() => null);
         if (s) setAccount(s);
       }
+      setAuthChecked(true);
     })();
   }, []);
 
@@ -450,6 +457,8 @@ function App() {
     await signOut();
     accountRef.current = null;
     setAccountState(null);
+    setAccess('unknown');
+    saveAccess(null, false);
     update({ repertoires: [], progress: {}, activity: { goal: 20, days: {} }, sync: emptySync() }, { fromSync: true });
     setSyncStatus('idle');
     firstLogin.current = false;
@@ -459,6 +468,46 @@ function App() {
   };
 
   if (!db) return html`<p class="loading">Lade Modern Chess Trainer …</p>`;
+
+  // Zugangssperre: angemeldet und mindestens ein Kurs freigeschaltet. Offline zählt die letzte erfolgreiche Prüfung (30 Tage).
+  if (cloudEnabled()) {
+    const cached = readAccess();
+    const cacheOk = !!account && !!cached && cached.ok && cached.userId === account.userId && Date.now() - cached.at < 30 * 864e5;
+    const open = !!account && (access === 'ok' || (access === 'unknown' && cacheOk));
+    if (!open) {
+      if (!authChecked || (!account && maySignedIn() && !authChecked)) return html`<p class="loading">Lade Modern Chess Trainer …</p>`;
+      const state = !account ? 'signedout' : access === 'none' ? 'none' : syncStatus === 'error' ? 'error' : 'checking';
+      return html`
+        <header class="top slim">
+          <div class="brand" title="Modern Chess Trainer"><img src="icons/logo-wordmark-trainer.png" alt="Modern Chess Trainer" /></div>
+          <div class="top-right">
+            <button class=${`acct ${account ? 'in' : ''}`} onClick=${() => setShowAccount(true)}>${account ? 'Konto' : 'Anmelden'}</button>
+          </div>
+        </header>
+        <main><${Gate} state=${state} email=${account && account.email}
+          onLogin=${() => setShowAccount(true)}
+          onOtherEmail=${() => doSignOut().then(() => setShowAccount(true))}
+          onRetry=${() => doSync()} /></main>
+        ${showAccount &&
+        html`<${AccountDialog}
+          account=${account}
+          status=${syncStatus}
+          lastSync=${db.sync.last}
+          onClose=${() => setShowAccount(false)}
+          onSend=${async (email, captchaToken) => {
+            await watchAuth();
+            await sendLoginLink(email, captchaToken);
+          }}
+          onVerify=${async (email, code) => {
+            await watchAuth();
+            await verifyCode(email, code);
+          }}
+          onSyncNow=${() => doSync()}
+          onSignOut=${doSignOut}
+          onDelete=${doDelete}
+        />`}`;
+    }
+  }
 
   const go = name => setView({ name });
   const setSettings = patch => update(cur => ({ settings: { ...cur.settings, ...patch, updatedAt: Date.now() } }));
@@ -865,3 +914,20 @@ function App() {
 }
 
 render(html`<${App} />`, document.getElementById('app'));
+
+/** Letzte erfolgreiche Zugangsprüfung auf diesem Gerät (für den Start ohne Internet). */
+function readAccess() {
+  try {
+    return JSON.parse(localStorage.getItem('zt-access') || 'null');
+  } catch {
+    return null;
+  }
+}
+function saveAccess(acc, ok) {
+  try {
+    if (!acc) localStorage.removeItem('zt-access');
+    else localStorage.setItem('zt-access', JSON.stringify({ userId: acc.userId, ok, at: Date.now() }));
+  } catch {
+    // kein Speicher
+  }
+}

@@ -32,7 +32,7 @@ function useNarrow() {
   return narrow;
 }
 
-export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit, free, onPos, refs = [] }) {
+export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit, free, onPos, refs = [], ownReps = [], onSaveAs, onOpenRep }) {
   const work = useRef(null);
   if (!work.current) work.current = structuredClone(rep);
   const w = work.current;
@@ -275,6 +275,24 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
   useEffect(() => {
     if (onPos) onPos({ ci, path });
   }, [ci, path]);
+  /** PGN-Text ins Analyse-Brett laden (ersetzt die bisherigen Züge). */
+  const loadPgnText = text => {
+    let chapters = [];
+    try {
+      chapters = parseRepertoirePgn(text);
+    } catch (e) {
+      chapters = [];
+    }
+    if (!chapters.length) return 'In diesem Text wurde keine gültige PGN gefunden.';
+    if (w.chapters.some(c => c.children.length) && !confirm('Die PGN ersetzt die Züge, die gerade im Analyse-Brett stehen. Fortfahren?')) return '';
+    w.chapters = chapters;
+    setCi(0);
+    setPath([]);
+    commit();
+    setMore(false);
+    return '';
+  };
+
   const clearAnalysis = () => {
     if (chapter.children.length && !confirm('Alle Züge dieser Analyse löschen und mit der Grundstellung neu beginnen?')) return;
     w.chapters = [{ name: 'Analyse', startFen: INITIAL_FEN, children: [] }];
@@ -339,7 +357,9 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
         <div class="row between">
           <b class="ed-title">${free ? 'Analyse' : w.name}</b>
           <span class="row">
-            <button class=${`btn small ${more ? 'on' : ''}`} aria-expanded=${more} onClick=${() => setMore(!more)} title="Name, Farbe, Kapitel, PGN-Export">⋯ Mehr</button>
+            ${free
+              ? html`<button class=${`btn small ${more ? 'on' : ''}`} aria-expanded=${more} onClick=${() => setMore(!more)} title="Als Repertoire speichern, Repertoire bearbeiten, PGN laden oder herunterladen">Speichern / Öffnen</button>`
+              : html`<button class=${`btn small ${more ? 'on' : ''}`} aria-expanded=${more} onClick=${() => setMore(!more)} title="Name, Farbe, Kapitel, PGN-Export">⋯ Mehr</button>`}
             ${free && html`<button class="btn small" onClick=${clearAnalysis} title="Alle Züge löschen und mit der Grundstellung neu beginnen">Neu</button>`}
             <button class="btn primary small" onClick=${onExit}>${free ? 'Schließen' : 'Fertig'}</button>
           </span>
@@ -347,7 +367,11 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
         ${(!free || w.chapters.length > 1) && html`<select aria-label="Kapitel" value=${ci} onChange=${e => { setCi(+e.target.value); setPath([]); }}>
           ${w.chapters.map((c, i) => html`<option value=${i}>${i + 1}. ${c.name}</option>`)}
         </select>`}
-        ${more && html`<div class="ed-more stack tight">
+        ${more && free && html`<${AnalyseMenu} w=${w} orient=${orient} ownReps=${ownReps} fen=${fen}
+          onSaveAs=${(name, color) => onSaveAs && onSaveAs({ name, color, chapters: structuredClone(w.chapters), at: { ci, path: path.slice(0, trail.length) } })}
+          onOpenRep=${id => onOpenRep && onOpenRep(id, fen)}
+          onLoadPgn=${loadPgnText} />`}
+        ${more && !free && html`<div class="ed-more stack tight">
           ${!free && html`<div class="grid2">
             <label>Name des Repertoires
               <input type="text" value=${w.name} onInput=${e => { w.name = e.target.value || 'Repertoire'; commit(); }} />
@@ -427,6 +451,56 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
           <${ModelGamesPanel} fen=${fen} token=${settings.lichessToken} orientation=${orient} active=${infoTab === 'games'} />
         </div>
       </div>
+    </div>
+  </div>`;
+}
+
+/** Menü „Speichern / Öffnen“ im Analyse-Brett. */
+function AnalyseMenu({ w, orient, ownReps, fen, onSaveAs, onOpenRep, onLoadPgn }) {
+  const [name, setName] = useState('');
+  const [color, setColor] = useState(orient);
+  const [openId, setOpenId] = useState(ownReps[0] ? ownReps[0].id : '');
+  const [pgn, setPgn] = useState('');
+  const [msg, setMsg] = useState('');
+  const hasMoves = w.chapters.some(c => c.children.length);
+  const load = text => setMsg(onLoadPgn(text) || '');
+  return html`<div class="ed-more stack tight analyse-menu">
+    <div class="stack tight">
+      <b>Als neues Repertoire speichern</b>
+      <div class="muted small">${hasMoves ? 'Die Züge aus dem Analyse-Brett werden ein eigenes Repertoire. Danach geht es direkt im Editor weiter.' : 'Spiele zuerst ein paar Züge – oder speichere jetzt und gib die Züge im Editor ein.'}</div>
+      <div class="grid2">
+        <label>Name<input type="text" value=${name} placeholder="z. B. Mein Londoner System" onInput=${e => setName(e.target.value)} /></label>
+        <label>Farbe<select value=${color} onChange=${e => setColor(e.target.value)}>
+          <option value="white">Repertoire für Weiß</option>
+          <option value="black">Repertoire für Schwarz</option>
+        </select></label>
+      </div>
+      <div class="row"><button class="btn primary small" onClick=${() => onSaveAs(name.trim() || 'Neues Repertoire', color)}>Speichern und im Editor öffnen</button></div>
+    </div>
+    <div class="stack tight">
+      <b>Repertoire bearbeiten</b>
+      ${ownReps.length
+        ? html`<div class="row">
+            <select class="auto" value=${openId} onChange=${e => setOpenId(e.target.value)}>
+              ${ownReps.map(r => html`<option value=${r.id}>${r.name} (${r.color === 'white' ? 'Weiß' : 'Schwarz'})</option>`)}
+            </select>
+            <button class="btn small" onClick=${() => openId && onOpenRep(openId)}>Im Editor öffnen</button>
+          </div>
+          <div class="muted small">Steht die aktuelle Stellung im Repertoire, öffnet der Editor direkt dort. Kurse lassen sich hier nicht bearbeiten.</div>`
+        : html`<div class="muted small">Du hast noch kein eigenes Repertoire. Kurse lassen sich hier nicht bearbeiten.</div>`}
+    </div>
+    <div class="stack tight">
+      <b>PGN laden</b>
+      <div class="row">
+        <label class="btn small file-btn">Datei wählen …<input type="file" accept=".pgn,text/plain" hidden onChange=${async e => { const f = e.target.files && e.target.files[0]; if (f) load(await f.text()); e.target.value = ''; }} /></label>
+        <span class="muted small">oder Text einfügen:</span>
+      </div>
+      <textarea rows="2" placeholder="PGN hier einfügen …" value=${pgn} onInput=${e => setPgn(e.target.value)}></textarea>
+      <div class="row"><button class="btn small" disabled=${!pgn.trim()} onClick=${() => load(pgn)}>Ins Analyse-Brett laden</button></div>
+      ${msg && html`<div class="msg bad small">${msg}</div>`}
+    </div>
+    <div class="row">
+      <button class="btn small" disabled=${!hasMoves} onClick=${() => downloadPgn(w)}>Als PGN herunterladen</button>
     </div>
   </div>`;
 }

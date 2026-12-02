@@ -485,6 +485,25 @@ function App() {
   const attachKeySolutions = (repId, keySolutions) =>
     update(cur => ({ repertoires: cur.repertoires.map(r => (r.id === repId ? { ...r, keySolutions, updatedAt: Date.now() } : r)) }));
 
+  /** Stellung im Repertoire suchen -> { ci, path } (Zugfolge-Indizes) oder null. */
+  const findPosition = (r, fen) => {
+    const want = fen.split(' ').slice(0, 4).join(' ');
+    for (let ci = 0; ci < (r.chapters || []).length; ci++) {
+      const ch = r.chapters[ci];
+      if (ch.startFen && ch.startFen.split(' ').slice(0, 4).join(' ') === want) return { ci, path: [] };
+      const stack = [[ch.children || [], []]];
+      while (stack.length) {
+        const [kids, base] = stack.pop();
+        for (let i = 0; i < kids.length; i++) {
+          const p2 = [...base, i];
+          if (kids[i].fen && kids[i].fen.split(' ').slice(0, 4).join(' ') === want) return { ci, path: p2 };
+          if (kids[i].children && kids[i].children.length) stack.push([kids[i].children, p2]);
+        }
+      }
+    }
+    return null;
+  };
+
   const newRepertoire = (color, name) => {
     const id = addRepertoire({
       name: (name || '').trim() || 'Neues Repertoire',
@@ -665,7 +684,16 @@ function App() {
     body = html`<${Editor} key="analyse" rep=${scratch.current.rep} at=${scratch.current.at} settings=${db.settings} setSettings=${setSettings}
       saveRep=${r => { scratch.current = { ...scratch.current, rep: r }; keepScratch(); }}
       onPos=${at => { scratch.current = { ...scratch.current, at }; keepScratch(); }}
-      onExit=${() => go('home')} free=${true} refs=${refOnly} />`;
+      onExit=${() => go('home')} free=${true} refs=${refOnly}
+      ownReps=${vdb.repertoires.filter(r => !isCourseId(r.id) && !r.combo && !r.locked)}
+      onSaveAs=${({ name, color, chapters, at }) => {
+        const id = addRepertoire({ name, color, chapters: chapters.map((c, i) => ({ ...c, name: chapters.length === 1 && c.name === 'Analyse' ? 'Kapitel 1' : c.name || `Kapitel ${i + 1}` })) });
+        setView({ name: 'edit', repId: id, at, backTo: { name: 'analyse' } });
+      }}
+      onOpenRep=${(id, fen) => {
+        const r = vdb.repertoires.find(x => x.id === id);
+        setView({ name: 'edit', repId: id, at: r ? findPosition(r, fen) : null, backTo: { name: 'analyse' } });
+      }} />`;
   } else if (vname === 'scrim' && rep) {
     body = html`<${Scrim}
       key=${rep.id}

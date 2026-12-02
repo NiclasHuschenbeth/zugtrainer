@@ -588,6 +588,9 @@ main.wide:has(> .editor.v2) { padding-top: 12px; padding-bottom: 12px; }
 .ed-title { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ed-head .btn.on { border-color: var(--primary); color: var(--primary); }
 .ed-more { border-top: 1px solid var(--line); padding-top: .6rem; max-height: 40vh; overflow: auto; }
+.analyse-menu { max-height: 60vh; gap: .9rem; }
+.analyse-menu > .stack + .stack, .analyse-menu > .row { border-top: 1px dashed var(--line); padding-top: .6rem; }
+.file-btn { cursor: pointer; }
 .ed-engine { order: 1; flex: none; max-height: 34%; overflow: auto; }
 .ed-engine .card { border: 0; box-shadow: none; padding: 0; background: none; gap: .35rem; }
 .ed-engine:not(.on) .card { gap: 0; }

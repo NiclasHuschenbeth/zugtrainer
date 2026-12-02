@@ -68,6 +68,14 @@ export async function onAuthChange(cb) {
 /** Schickt den Anmelde-Link. Legt bei der ersten Anmeldung automatisch ein Konto an. */
 export async function sendLoginLink(email, captchaToken) {
   const c = await getClient();
+  // Zugang vorerst nur für Kunden: erst prüfen, ob zu dieser Adresse ein Kurs gehört (tools/supabase-has-course.sql)
+  const { data: has, error: checkError } = await c.rpc('has_course', { p_email: email });
+  if (checkError) throw checkError;
+  if (!has) {
+    const err = new Error('no-course');
+    err.code = 'no-course';
+    throw err;
+  }
   const options = { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true };
   if (captchaToken) options.captchaToken = captchaToken;
   const { error } = await c.auth.signInWithOtp({ email, options });

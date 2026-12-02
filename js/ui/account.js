@@ -72,6 +72,7 @@ export function AccountDialog({ account, status, lastSync, onClose, onSend, onVe
   /** Englische Meldungen von Supabase in verständliches Deutsch. */
   const germanAuthError = err => {
     const m = String((err && err.message) || '');
+    if (err && err.code === 'no-course') return 'Mit dieser E-Mail-Adresse gibt es bei Modern Chess keinen Kurs. Bitte prüfe die Schreibweise oder nimm die Adresse, mit der du gekauft hast. Aktuell ist der Trainer nur mit einem Modern-Chess-Kurs nutzbar.';
     if (/expired|invalid|otp|token/i.test(m)) return 'Der Code stimmt nicht oder ist abgelaufen. Prüfe den Code aus der neuesten E-Mail oder fordere einen neuen an. Kam keine E-Mail an, war die Adresse vielleicht nicht richtig geschrieben.';
     if (/rate|too many|seconds/i.test(m)) return 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute und versuche es dann noch einmal.';
     if (/email.*(invalid|format)|valid email/i.test(m)) return 'Diese E-Mail-Adresse ist nicht gültig. Bitte prüfe die Schreibweise.';

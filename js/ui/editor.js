@@ -686,6 +686,7 @@ function EnginePanel({ fen, enabled, setEnabled, lines, setLines, onPlayLine, on
   const [wide, setWide] = useState(-1); // aufgeklappte Variante
   const [peek, setPeek] = useState(null); // Vorschau: { fen, last, x, y, take?: [uci] }
   const touch = matchMedia(NO_HOVER).matches;
+  const narrowEngine = matchMedia(NARROW).matches; // am Computer steht Stockfish kompakt oben: ohne das Wort „Varianten“
   useEffect(() => setPeek(null), [fen]);
   const [error, setError] = useState('');
   const eng = useRef(null);
@@ -726,14 +727,14 @@ function EnginePanel({ fen, enabled, setEnabled, lines, setLines, onPlayLine, on
     <div class="row between">
       <h3 class="flat">Stockfish 19 ${fresh && html`<span class="muted small" title=${eng.current && eng.current.threads > 1 ? 'Stockfish rechnet auf mehreren Prozessorkernen gleichzeitig' : 'Dieser Browser erlaubt Stockfish hier nur einen Prozessorkern'}>Tiefe ${fresh.depth} · ${eng.current && eng.current.threads > 1 ? `${eng.current.threads} Kerne` : '1 Kern'}</span>`}</h3>
       <span class="row">
-        ${enabled && html`<label class="inline small" title="Wie viele Varianten Stockfish gleichzeitig zeigt">Varianten
+        ${enabled && html`<label class="inline small" title="Wie viele Varianten Stockfish gleichzeitig zeigt">${narrowEngine ? 'Varianten' : ''}
           <select class="auto" value=${lines} onChange=${e => setLines(+e.target.value)}>${[1, 2, 3, 4, 5].map(n => html`<option value=${n}>${n}</option>`)}</select>
         </label>`}
         <label class="check"><input type="checkbox" checked=${enabled} onChange=${e => setEnabled(e.target.checked)} /> an</label>
       </span>
     </div>
     ${error && html`<div class="msg bad">${error}</div>`}
-    ${enabled && !error && html`<div class="pvs">
+    ${enabled && !error && html`<div class="pvs" title=${touch ? 'Zug antippen: Vorschau der Stellung, dann übernehmen.' : 'Maus über einen Zug: Vorschau. Klick: Variante bis dorthin übernehmen.'}>
       ${fresh
         ? fresh.lines.map((l, li) => {
             const plies = pvPlies(fen, l.pv);

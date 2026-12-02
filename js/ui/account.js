@@ -69,13 +69,24 @@ export function AccountDialog({ account, status, lastSync, onClose, onSend, onVe
     };
   }, [account, step]);
 
+  /** Englische Meldungen von Supabase in verständliches Deutsch. */
+  const germanAuthError = err => {
+    const m = String((err && err.message) || '');
+    if (/expired|invalid|otp|token/i.test(m)) return 'Der Code stimmt nicht oder ist abgelaufen. Prüfe den Code aus der neuesten E-Mail oder fordere einen neuen an. Kam keine E-Mail an, war die Adresse vielleicht nicht richtig geschrieben.';
+    if (/rate|too many|seconds/i.test(m)) return 'Zu viele Versuche in kurzer Zeit. Bitte warte eine Minute und versuche es dann noch einmal.';
+    if (/email.*(invalid|format)|valid email/i.test(m)) return 'Diese E-Mail-Adresse ist nicht gültig. Bitte prüfe die Schreibweise.';
+    if (/captcha/i.test(m)) return 'Die Sicherheitsprüfung hat nicht geklappt. Bitte lade die Seite neu und versuche es noch einmal.';
+    if (/fetch|network/i.test(m)) return 'Keine Verbindung. Prüfe deine Internetverbindung.';
+    return 'Das hat leider nicht geklappt. Bitte versuche es noch einmal.';
+  };
+
   const run = async fn => {
     setBusy(true);
     setError('');
     try {
       await fn();
     } catch (err) {
-      setError(err && err.message ? err.message : 'Das hat leider nicht geklappt.');
+      setError(germanAuthError(err));
     }
     setBusy(false);
   };

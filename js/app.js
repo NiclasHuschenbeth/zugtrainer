@@ -43,23 +43,45 @@ window.addEventListener('beforeinstallprompt', e => {
   window.dispatchEvent(new Event('zt-install'));
 });
 
-// Ansicht <-> Adresse (#/rep/<id>, #/train/<id>/learn/3, ...): "Zurück" und Neuladen führen zur selben Ansicht.
+// Ansicht <-> Adresse, auf Deutsch (#/repertoire/kurs-473844-basis, #/lernen/<id>/wiederholen/3, #/testpartie/<id> ...):
+// "Zurück" und Neuladen führen zur selben Ansicht. Alte englische Adressen (#/rep/…, #/scrim/…) funktionieren weiter.
+const PATH = { rep: 'repertoire', edit: 'editor', scrim: 'testpartie' };
+const PATH_BACK = { repertoire: 'rep', editor: 'edit', testpartie: 'scrim', rep: 'rep', edit: 'edit', scrim: 'scrim' };
+const MODE = { learn: 'lernen', review: 'wiederholen', keys: 'schluesselstellungen' };
+const MODE_BACK = { lernen: 'learn', wiederholen: 'review', schluesselstellungen: 'keys', learn: 'learn', review: 'review', keys: 'keys' };
+const idToUrl = id => String(id).replace(/^course-/, 'kurs-');
+const idFromUrl = id => decodeURIComponent(String(id)).replace(/^kurs-/, 'course-');
 const viewToHash = v => {
-  if (['rep', 'edit', 'scrim'].includes(v.name) && v.repId) return `#/${v.name}/${v.repId}`;
-  if (v.name === 'train' && v.repId) return v.mode === 'practice' ? `#/rep/${v.repId}` : `#/train/${v.repId}/${v.mode}${v.chapter != null ? '/' + [].concat(v.chapter).join(',') : ''}`;
+  if (PATH[v.name] && v.repId) return `#/${PATH[v.name]}/${idToUrl(v.repId)}`;
+  if (v.name === 'train' && v.repId) return v.mode === 'practice' ? `#/repertoire/${idToUrl(v.repId)}` : `#/training/${idToUrl(v.repId)}/${MODE[v.mode] || v.mode}${v.chapter != null ? '/' + [].concat(v.chapter).join(',') : ''}`;
   if (v.name === 'gaps' || v.name === 'games' || v.name === 'compare') return '#/luecken';
-  if (['analyse', 'maia-test', 'combo'].includes(v.name)) return `#/${v.name}`;
+  if (v.name === 'combo') return '#/kombinieren';
+  if (['analyse', 'maia-test'].includes(v.name)) return `#/${v.name}`;
   return '#/';
 };
 const hashToView = h => {
-  const [n, id, mode, ch] = h.replace(/^#\/?/, '').split('/');
-  if (['rep', 'edit', 'scrim'].includes(n) && id) return { name: n, repId: id, ...(n === 'rep' ? {} : { backTo: { name: 'rep', repId: id } }) };
-  if (n === 'train' && id && ['learn', 'review', 'keys'].includes(mode)) {
+  const [n, rawId, rawMode, ch] = h.replace(/^#\/?/, '').split('/');
+  const id = rawId ? idFromUrl(rawId) : rawId;
+  const name = PATH_BACK[n];
+  if (name && id) return { name, repId: id, ...(name === 'rep' ? {} : { backTo: { name: 'rep', repId: id } }) };
+  const mode = MODE_BACK[rawMode];
+  if ((n === 'training' || n === 'train') && id && mode) {
     return { name: 'train', repId: id, mode, chapter: ch !== undefined && ch !== '' ? (ch.includes(',') ? ch.split(',').map(Number) : +ch) : null, focusKey: null, visits: null, nonce: Date.now(), backTo: { name: 'rep', repId: id } };
   }
   if (n === 'luecken' || n === 'games' || n === 'compare') return { name: 'gaps' };
-  if (['analyse', 'maia-test', 'combo'].includes(n)) return { name: n };
+  if (n === 'kombinieren' || n === 'combo') return { name: 'combo' };
+  if (['analyse', 'maia-test'].includes(n)) return { name: n };
   return { name: 'home' };
+};
+
+// Seitentitel (Tab/Lesezeichen) passend zur Ansicht
+const TITLE = { home: 'Start', analyse: 'Analyse', gaps: 'Lücken finden', games: 'Lücken finden', compare: 'Lücken finden', combo: 'Repertoires kombinieren', scrim: 'Testpartie', edit: 'Editor', rep: 'Repertoire' };
+const TRAIN_TITLE = { learn: 'Lernen', review: 'Wiederholen', keys: 'Schlüsselstellungen', practice: 'Üben' };
+const titleOf = (v, reps) => {
+  const r = v.repId && reps ? reps.find(x => x.id === v.repId) : null;
+  const what = v.name === 'train' ? TRAIN_TITLE[v.mode] || 'Training' : TITLE[v.name];
+  const parts = [what, r && r.name].filter(Boolean);
+  return parts.length && v.name !== 'home' ? `${parts.join(' · ')} – Modern Chess Trainer` : 'Modern Chess Trainer – Eröffnungen trainieren';
 };
 
 function App() {
@@ -415,6 +437,35 @@ function App() {
       }
       setAuthChecked(true);
     })();
+  }, []);
+
+  useEffect(() => {
+    document.title = titleOf(view, db && db.repertoires);
+  }, [view, db && db.repertoires]);
+
+  // Neue Version live? sw.js trägt die Versionsnummer. Dann einen Hinweis zum Neuladen zeigen.
+  const [newVersion, setNewVersion] = useState(false);
+  useEffect(() => {
+    let mine = null;
+    const check = async () => {
+      try {
+        const t = await (await fetch('sw.js', { cache: 'no-store' })).text();
+        const v = (t.match(/const VERSION = '([^']+)'/) || [])[1];
+        if (!v) return;
+        if (mine === null) mine = v;
+        else if (v !== mine) setNewVersion(true);
+      } catch {
+        // offline
+      }
+    };
+    check();
+    const t = setInterval(check, 10 * 60 * 1000);
+    const vis = () => document.visibilityState === 'visible' && check();
+    document.addEventListener('visibilitychange', vis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', vis);
+    };
   }, []);
 
   // Neue Ansicht: immer oben beginnen (sonst bleibt die Scrollposition der vorigen Seite stehen)
@@ -896,6 +947,10 @@ function App() {
           </span>
         </div>`,
       )}
+    ${newVersion && html`<div class="login-note" role="status">
+      <span><b>Es gibt eine neue Version des Trainers.</b> Lade die Seite neu, um sie zu nutzen. Dein Lernstand bleibt erhalten.</span>
+      <button class="btn primary small" onClick=${() => location.reload()}>Neu laden</button>
+    </div>`}
     <main class=${view.name === 'edit' || view.name === 'analyse' ? 'wide' : ''}>${body}</main>
     <footer class="foot">
       Brett und Schachlogik:${' '}<a href="https://github.com/lichess-org/chessground" target="_blank" rel="noopener">chessground</a>${' '}und${' '}

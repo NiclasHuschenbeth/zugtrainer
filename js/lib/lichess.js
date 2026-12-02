@@ -125,17 +125,28 @@ export async function masterPgn(id, token) {
   return (await explorerGet(`masters/pgn/${encodeURIComponent(id)}`, token)).text();
 }
 
+/** Bedenkzeiten der Lichess-Datenbank (Einstellung dbSpeeds). Standard: ohne Bullet. */
+export const SPEEDS = {
+  nobullet: { label: 'Blitz, Schnell, Klassisch', speeds: 'blitz,rapid,classical' },
+  all: { label: 'Alle Bedenkzeiten', speeds: 'ultraBullet,bullet,blitz,rapid,classical,correspondence' },
+  bullet: { label: 'Nur Bullet', speeds: 'ultraBullet,bullet' },
+  blitz: { label: 'Nur Blitz', speeds: 'blitz' },
+  slow: { label: 'Schnell und Klassisch', speeds: 'rapid,classical,correspondence' },
+};
+export const speedKey = k => (SPEEDS[k] ? k : 'nobullet');
+
 const cache = new Map();
 
 /** -> { white, draws, black, moves: [{ san, uci, white, draws, black, averageRating }], opening } */
-export async function explore(fen, presetKey, token) {
-  const key = `${presetKey}|${fen}`;
+export async function explore(fen, presetKey, token, speeds) {
+  const sp = speedKey(speeds);
+  const key = `${presetKey}|${sp}|${fen}`;
   if (cache.has(key)) return cache.get(key);
   const preset = PRESETS[presetKey] || PRESETS.all;
   const q = new URLSearchParams({ fen, moves: '12', topGames: '0', recentGames: '0' });
   if (preset.db === 'lichess') {
     q.set('variant', 'standard');
-    q.set('speeds', 'blitz,rapid,classical');
+    q.set('speeds', SPEEDS[sp].speeds);
     q.set('ratings', preset.ratings.join(','));
   }
   const p = explorerGet(`${preset.db}?${q}`, token).then(res => res.json());

@@ -7,7 +7,7 @@ import { parseSquare, parseUci } from 'chessops/util.js';
 import { moveKeys, moveLabel, moveText, posFromFen, turnOf, whiteLabel } from '../lib/repertoire.js';
 import { downloadPgn } from '../lib/pgnexport.js';
 import { StockfishEngine, formatScore } from '../lib/engine.js';
-import { PRESETS, explore, masterGames, masterPgn, startLogin } from '../lib/lichess.js';
+import { PRESETS, SPEEDS, explore, masterGames, masterPgn, speedKey, startLogin } from '../lib/lichess.js';
 import { cdbMoves, cdbQueue, formatCloud } from '../lib/chessdb.js';
 import { lineText, scanCoverage } from '../lib/coverage.js';
 import { parsePgn, startingPosition } from 'chessops/pgn.js';
@@ -47,6 +47,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
   const [promo, setPromo] = useState(null); // Bauernumwandlung: { from, to } wartet auf Figurenwahl
   const [addOpen, setAddOpen] = useState(false);
   const [more, setMore] = useState(false);
+  const [editNote, setEditNote] = useState(null); // Zug, dessen Kommentar gerade bearbeitet wird (Pfad als Text)
   const narrow = useNarrow();
   const [tab, setTab] = useState(() => (matchMedia(NARROW).matches ? 'moves' : 'overview')); // moves (nur schmal) | overview | engine | cloud | db | refs | games
   const arrows = settings.varArrows !== false;
@@ -290,8 +291,10 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
     commit();
   };
 
-  const infoTab = !narrow && tab === 'moves' ? 'overview' : tab;
-  const TABS = [['moves', 'Züge'], ['overview', 'Übersicht'], ['engine', 'Stockfish'], ['cloud', 'Cloud'], ['db', 'Datenbank'], ...(refs.length ? [['refs', 'Repertoires']] : []), ['games', 'Partien']];
+  // Am Computer wie bei Lichess: Stockfish oben, darunter die Notation, darunter Übersicht & Co. Auf dem Handy ist Stockfish ein Reiter.
+  const infoTab = !narrow && (tab === 'moves' || tab === 'engine') ? 'overview' : tab;
+  const TABS = [['moves', 'Züge'], ['overview', 'Übersicht'], ...(narrow ? [['engine', 'Stockfish']] : []), ['cloud', 'Cloud'], ['db', 'Datenbank'], ...(refs.length ? [['refs', 'Repertoires']] : []), ['games', 'Partien']];
+  const enginePanel = html`<${EnginePanel} fen=${fen} enabled=${settings.engine} setEnabled=${v => setSettings({ engine: v })} lines=${Math.min(5, Math.max(1, settings.engineLines || 3))} setLines=${n => setSettings({ engineLines: n })} onPlayLine=${playLine} onBest=${setBest} orientation=${orient} />`;
 
   // Referenz: Züge aus den anderen Repertoires (Kurse, hochgeladene, eigene) in dieser Stellung
   const refOff = settings.refOff || {};
@@ -372,6 +375,8 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
         </div>`}
       </div>
 
+      ${!narrow && html`<div class=${`card ed-engine ${settings.engine ? 'on' : ''}`}>${enginePanel}</div>`}
+
       <div class="ed-tabs tabs" role="tablist">
         ${TABS.map(([k, t]) => html`<button role="tab" aria-selected=${infoTab === k} class=${`${infoTab === k ? 'on' : ''} ${k === 'moves' ? 'only-narrow' : ''}`} onClick=${() => setTab(k)}>${t}</button>`)}
       </div>
@@ -392,8 +397,11 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
               ${keyAble && isKey && html`<div class="muted small">${node.children.length
                 ? html`Wird als Schlüsselstellung abgefragt. Richtige Antwort: <b>${moveText(node.fen, node.children[0].san)}</b> (dein Hauptzug hier).`
                 : 'Lege noch deinen Zug in dieser Stellung an, er gilt dann als richtige Antwort.'}</div>`}
-              <textarea rows=${node.comment ? Math.min(4, Math.max(2, Math.ceil(node.comment.length / 70))) : 1} placeholder="Kommentar zu diesem Zug …" value=${node.comment || ''} onInput=${e => setComment(e.target.value)}></textarea>
+              ${editNote === path.join('.')
+                ? html`<textarea rows=${node.comment ? Math.min(5, Math.max(2, Math.ceil(node.comment.length / 70))) : 2} placeholder="Kommentar zu diesem Zug …" value=${node.comment || ''} onInput=${e => setComment(e.target.value)} ref=${el => el && !el.dataset.f && (el.dataset.f = '1', el.focus())}></textarea>`
+                : null}
               <div class="row">
+                <button class="link small" onClick=${() => setEditNote(editNote === path.join('.') ? null : path.join('.'))}>${editNote === path.join('.') ? 'Kommentar schließen' : node.comment ? '✎ Kommentar bearbeiten' : '+ Kommentar'}</button>
                 <button class="link small" disabled=${path[trail.length - 1] === 0} onClick=${promote}>Zur Hauptvariante machen</button>
                 <button class="link small danger" onClick=${removeNode}>Ab hier löschen</button>
               </div>
@@ -405,9 +413,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
         <div class="ed-pane" hidden=${infoTab !== 'overview'}>
           <${OverviewPanel} fen=${fen} settings=${settings} setSettings=${setSettings} returnTo=${free ? { name: 'analyse' } : { name: 'edit', repId: w.id }} hits=${hits} hasRefs=${refReps.length > 0} active=${infoTab === 'overview'} onPlay=${playSan} />
         </div>
-        <div class="ed-pane" hidden=${infoTab !== 'engine'}>
-          <${EnginePanel} fen=${fen} enabled=${settings.engine} setEnabled=${v => setSettings({ engine: v })} lines=${Math.min(5, Math.max(1, settings.engineLines || 3))} setLines=${n => setSettings({ engineLines: n })} onPlayLine=${playLine} onBest=${setBest} orientation=${orient} />
-        </div>
+        ${narrow && html`<div class="ed-pane" hidden=${infoTab !== 'engine'}>${enginePanel}</div>`}
         <div class="ed-pane" hidden=${infoTab !== 'cloud'}>
           <${CloudPanel} fen=${fen} enabled=${settings.cloud} setEnabled=${v => setSettings({ cloud: v })} onEval=${setCloudEval} onPlay=${playSan} />
         </div>
@@ -733,6 +739,7 @@ function RefPanel({ refs, refOff, setRefOff, hits, fen, known, lastText, onPlay 
 function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, active, onPlay }) {
   const token = settings.lichessToken;
   const preset = settings.explorer;
+  const speeds = speedKey(settings.dbSpeeds);
   const cloudOn = !!settings.cloud;
   const [db, setDb] = useState({ fen: null, data: null, error: '' });
   const [cloud, setCloud] = useState({ fen: null, data: null, error: '' });
@@ -741,7 +748,7 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, ac
     if (!token || !active) return;
     let live = true;
     const t = setTimeout(() => {
-      explore(fen, preset, token)
+      explore(fen, preset, token, speeds)
         .then(data => live && setDb({ fen, data, error: '' }))
         .catch(err => {
           if (!live) return;
@@ -753,7 +760,7 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, ac
       live = false;
       clearTimeout(t);
     };
-  }, [fen, preset, token, active]);
+  }, [fen, preset, token, active, speeds]);
 
   useEffect(() => {
     if (!cloudOn || !active) return;
@@ -761,7 +768,7 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, ac
     const t = setTimeout(() => {
       cdbMoves(fen)
         .then(data => live && setCloud({ fen, data, error: '' }))
-        .catch(err => live && setCloud({ fen, data: null, error: err instanceof TypeError ? 'Keine Verbindung zu ChessDB.' : err.message }));
+        .catch(() => live && setCloud({ fen, data: null, error: 'down' }));
     }, 300);
     return () => {
       live = false;
@@ -794,6 +801,7 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, ac
   }
   for (const h of hits) for (const m of h.moves) row(m.san).reps.push({ name: h.rep.name, main: m.main && m.own });
   const list = [...rows.values()];
+  const cloudNote = cloud.fen === fen && cloud.error ? 'zurzeit nicht erreichbar' : cloud.fen === fen && cloud.data && cloud.data.status === 'unknown' ? 'kennt diese Stellung nicht' : '';
   const loadingDb = token && active && db.fen !== fen;
   const loadingCloud = cloudOn && active && cloud.fen !== fen;
 
@@ -804,11 +812,12 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, ac
         ${token && html`<select class="auto small" value=${preset} onChange=${e => setSettings({ explorer: e.target.value })} title="Welche Partien gezählt werden">
           ${Object.entries(PRESETS).map(([k, p]) => html`<option value=${k}>${p.label}</option>`)}
         </select>`}
+        ${token && PRESETS[preset] && PRESETS[preset].db === 'lichess' && html`<${SpeedSelect} value=${speeds} setSettings=${setSettings} />`}
         <label class="check small" title="Computer-Bewertungen von chessdb.cn (Stellung und IP-Adresse gehen an Server in China)"><input type="checkbox" checked=${cloudOn} onChange=${e => setSettings({ cloud: e.target.checked })} /> Cloud</label>
+        ${cloudOn && cloudNote && html`<span class="muted small cloud-note" title="Die Cloud-Bewertung kommt von chessdb.cn. Der Dienst ist manchmal kurz nicht erreichbar.">${cloudNote}</span>`}
       </span>
     </div>
     ${db.error && token && html`<div class="msg bad small">${db.error}</div>`}
-    ${cloud.error && cloudOn && html`<div class="msg bad small">${cloud.error}</div>`}
     ${list.length > 0
       ? html`<table class="table explorer ov-table">
           <thead><tr>
@@ -840,17 +849,25 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, ac
   </div>`;
 }
 
+/** Auswahl der Bedenkzeit für die Lichess-Datenbank. */
+function SpeedSelect({ value, setSettings }) {
+  return html`<select class="auto small" value=${value} onChange=${e => setSettings({ dbSpeeds: e.target.value })} title="Welche Bedenkzeiten gezählt werden">
+    ${Object.entries(SPEEDS).map(([k, sp]) => html`<option value=${k}>${sp.label}</option>`)}
+  </select>`;
+}
+
 function ExplorerPanel({ fen, settings, setSettings, returnTo, onPlay }) {
   const [state, setState] = useState({ data: null, error: '', loading: false });
   const token = settings.lichessToken;
   const preset = settings.explorer;
+  const speeds = speedKey(settings.dbSpeeds);
 
   useEffect(() => {
     if (!token) return;
     let live = true;
     setState(s => ({ ...s, loading: true, error: '' }));
     const t = setTimeout(() => {
-      explore(fen, preset, token)
+      explore(fen, preset, token, speeds)
         .then(data => live && setState({ data, error: '', loading: false }))
         .catch(err => {
           if (!live) return;
@@ -862,7 +879,7 @@ function ExplorerPanel({ fen, settings, setSettings, returnTo, onPlay }) {
       live = false;
       clearTimeout(t);
     };
-  }, [fen, preset, token]);
+  }, [fen, preset, token, speeds]);
 
   const d = state.data;
   const total = d ? d.white + d.draws + d.black : 0;
@@ -871,9 +888,12 @@ function ExplorerPanel({ fen, settings, setSettings, returnTo, onPlay }) {
   return html`<div class="card">
     <div class="row between">
       <h3 class="flat">Eröffnungsdatenbank</h3>
-      ${token && html`<select class="auto" value=${preset} onChange=${e => setSettings({ explorer: e.target.value })}>
-        ${Object.entries(PRESETS).map(([k, p]) => html`<option value=${k}>${p.label}</option>`)}
-      </select>`}
+      ${token && html`<span class="row">
+        <select class="auto" value=${preset} onChange=${e => setSettings({ explorer: e.target.value })}>
+          ${Object.entries(PRESETS).map(([k, p]) => html`<option value=${k}>${p.label}</option>`)}
+        </select>
+        ${PRESETS[preset] && PRESETS[preset].db === 'lichess' && html`<${SpeedSelect} value=${speeds} setSettings=${setSettings} />`}
+      </span>`}
     </div>
     ${!token
       ? html`<p class="muted small">Lichess gibt seine Partiendatenbank nur für angemeldete Nutzer frei. Die Anmeldung läuft direkt bei Lichess; der Zugtrainer erhält keine Rechte auf deinem Konto.</p>
@@ -913,7 +933,7 @@ function CloudPanel({ fen, enabled, setEnabled, onPlay, onEval }) {
     const t = setTimeout(() => {
       cdbMoves(fen)
         .then(data => live && setState({ fen, data, error: '', queued: false }))
-        .catch(err => live && setState({ fen, data: null, error: err instanceof TypeError ? 'Keine Verbindung zu ChessDB.' : err.message, queued: false }));
+        .catch(() => live && setState({ fen, data: null, error: 'ChessDB ist zurzeit nicht erreichbar. Der Dienst setzt manchmal kurz aus, versuch es später noch einmal.', queued: false }));
     }, 300);
     return () => {
       live = false;
@@ -937,7 +957,7 @@ function CloudPanel({ fen, enabled, setEnabled, onPlay, onEval }) {
     </div>
     ${!enabled && html`<p class="muted small">Zeigt Computer-Bewertungen für die aktuelle Stellung. Beim Einschalten werden die Stellung und deine IP-Adresse an den Dienst chessdb.cn gesendet (Server in China).</p>`}
     ${enabled && html`
-      ${cur && cur.error && html`<div class="msg bad">${cur.error}</div>`}
+      ${cur && cur.error && html`<div class="muted small">${cur.error}</div>`}
       ${!cur && html`<span class="muted small">lädt …</span>`}
       ${d && d.status === 'ok' && html`<table class="table explorer cloud">
         <tbody>

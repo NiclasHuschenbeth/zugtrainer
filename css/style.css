@@ -588,7 +588,11 @@ main.wide:has(> .editor.v2) { padding-top: 12px; padding-bottom: 12px; }
 .ed-title { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ed-head .btn.on { border-color: var(--primary); color: var(--primary); }
 .ed-more { border-top: 1px solid var(--line); padding-top: .6rem; max-height: 40vh; overflow: auto; }
-.ed-moves { order: 1; flex: 1 1 0; min-height: 190px; overflow-y: auto; } /* wird es zu eng, scrollt die Karte, statt dass sich Zugliste und Knöpfe überlagern */
+.ed-engine { order: 1; flex: none; max-height: 34%; overflow: auto; }
+.ed-engine .card { border: 0; box-shadow: none; padding: 0; background: none; gap: .35rem; }
+.ed-engine:not(.on) .card { gap: 0; }
+.cloud-note { white-space: nowrap; }
+.ed-moves { order: 1; flex: 1 1 0; min-height: 150px; overflow-y: auto; } /* wird es zu eng, scrollt die Karte, statt dass sich Zugliste und Knöpfe überlagern */
 .ed-moves .tree-wrap { flex: 1 1 0; min-height: 96px; display: flex; flex-direction: column; gap: .3rem; }
 .ed-moves .tree-wrap .link { align-self: flex-start; flex: none; }
 .ed-moves .tree { flex: 1 1 0; max-height: none; min-height: 0; }
@@ -599,8 +603,7 @@ main.wide:has(> .editor.v2) { padding-top: 12px; padding-bottom: 12px; }
 .ed-tabs { order: 2; flex: none; padding-bottom: 0; border-bottom: 0; }
 .ed-tabs button { padding: .35rem .55rem; white-space: nowrap; }
 .ed-tabs .only-narrow { display: none; }
-.ed-info { order: 3; flex: 0 1 auto; min-height: 110px; max-height: 38%; overflow: auto; }
-@media (max-height: 800px) { .ed-info { max-height: 30%; min-height: 90px; } } /* niedriges Fenster: mehr Platz für die Zugliste */
+.ed-info { order: 3; flex: 1.15 1 0; min-height: 150px; overflow: auto; } /* wie bei Lichess: Übersicht unter der Notation, mit gleich viel Platz */
 .ed-info .card { border: 0; box-shadow: none; padding: 0; background: none; }
 .ed-pane[hidden] { display: none; }
 /* Referenz: Züge aus den eigenen Repertoires */

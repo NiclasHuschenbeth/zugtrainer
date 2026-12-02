@@ -593,7 +593,7 @@ function Upload({ addRepertoire, newRepertoire, noSample, token, onClose, onComb
       ${onClose && html`<button class="btn ghost small" type="button" onClick=${onClose}>Schließen</button>`}
     </div>
     <div class="tabs add-tabs" role="tablist">
-      ${[['pgn', 'PGN-Datei'], ['lichess', 'Von Lichess'], ['empty', 'Leeres Repertoire'], ...(onCombine ? [['combo', 'Kombinieren']] : [])].map(
+      ${[['pgn', 'PGN-Datei'], ['lichess', 'Von Lichess'], ['empty', 'Neues Repertoire erstellen'], ...(onCombine ? [['combo', 'Mehrere Repertoires kombinieren']] : [])].map(
         ([k, t]) => html`<button type="button" role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${t}</button>`,
       )}
     </div>
@@ -603,7 +603,7 @@ function Upload({ addRepertoire, newRepertoire, noSample, token, onClose, onComb
       <div class="row"><button class="btn primary" type="button" onClick=${onCombine}>Repertoires kombinieren</button></div>
     </div>`}
     ${tab === 'empty' && html`<div class="stack">
-      <p class="muted">Legt ein leeres Repertoire an und öffnet den Editor. Dort gibst du die Züge selbst auf dem Brett ein.</p>
+      <p class="muted">Legt ein neues, noch leeres Repertoire an und öffnet den Editor. Dort gibst du die Züge selbst auf dem Brett ein.</p>
       ${nameAndColor}
       <div class="row"><button class="btn primary" type="button" onClick=${() => newRepertoire(color, name)}>Im Editor anlegen</button></div>
     </div>`}

@@ -366,7 +366,10 @@ h3.flat { margin: 0; }
 .explorer tr { cursor: pointer; }
 .explorer tr:hover td { background: var(--panel2); }
 .explorer td.wide { width: 45%; }
-.wdlbar { display: flex; height: 16px; border-radius: 3px; overflow: hidden; font-size: .68rem; line-height: 16px; }
+.wdlbar { display: flex; height: 12px; border-radius: 2px; overflow: hidden; font-size: .6rem; line-height: 12px; max-width: 260px; }
+.wdlbar .d { color: var(--text); }
+.ov-table th.nowrap { white-space: nowrap; font-size: .75rem; }
+.ov-table td.wide { min-width: 120px; }
 .wdlbar i { font-style: normal; text-align: center; overflow: hidden; }
 .wdlbar { box-shadow: 0 0 0 1px var(--line); }
 .wdlbar .w { background: #fff; color: var(--text); }

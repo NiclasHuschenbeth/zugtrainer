@@ -440,7 +440,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
                 <button class="link small danger" onClick=${removeNode}>Ab hier löschen</button>
               </div>
             </div>`
-          : html`<p class="muted small">Spiele einen Zug auf dem Brett, um zu beginnen.</p>`}
+          : null}
       </div>
 
       <div class=${`card ed-info ${infoTab === 'moves' || !panelOpen ? 'off' : ''}`}>
@@ -569,7 +569,7 @@ function Tree({ chapter, path, select, keyColor }) {
   const items = sequence(chapter.children, [], chapter.startFen, true);
   return html`<div class="tree-wrap">
     <div class="tree" ref=${ref}>${items.length ? items : html`<span class="muted">Noch keine Züge.</span>`}</div>
-    ${hasVar && html`<button class="link small" onClick=${() => setFold({ all: !fold.all, flips: new Set() })}>${fold.all ? 'Alle Varianten ausklappen' : 'Alle Varianten einklappen'}</button>`}
+
   </div>`;
 }
 
@@ -926,7 +926,7 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, ac
           <thead><tr>
             <th>Zug</th>
             ${token && html`<th class="right">Partien</th>`}
-            ${token && html`<th class="wide">Ergebnis</th>`}
+            ${token && html`<th class="wide nowrap" title="Weiß gewinnt / Remis / Schwarz gewinnt, in Prozent">Weiß / Remis / Schwarz</th>`}
             ${cloudOn && html`<th class="right">Cloud</th>`}
             ${hasRefs && html`<th>Repertoire</th>`}
           </tr></thead>
@@ -938,7 +938,7 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, ac
               return html`<tr onClick=${() => onPlay(r.san)} title="Zug spielen">
                 <td><b>${moveText(fen, r.san)}</b></td>
                 ${token && html`<td class="right muted" title=${g && total ? `${Math.round((n / total) * 100)} % der Partien` : ''}>${g ? fmt(n) : '–'}</td>`}
-                ${token && html`<td class="wide">${g ? html`<div class="wdlbar"><i class="w" style=${{ width: p(g.white) }}>${Math.round((g.white / n) * 100)}</i><i class="d" style=${{ width: p(g.draws) }}></i><i class="b" style=${{ width: p(g.black) }}>${Math.round((g.black / n) * 100)}</i></div>` : ''}</td>`}
+                ${token && html`<td class="wide">${g ? html`<${WdlBar} w=${g.white} d=${g.draws} b=${g.black} />` : ''}</td>`}
                 ${cloudOn && html`<td class="right">${r.cloud ? html`<b class=${r.cloud.cp >= 0 ? 'ev w' : 'ev b'}>${formatCloud(r.cloud.cp)}</b>` : html`<span class="muted">–</span>`}</td>`}
                 ${hasRefs && html`<td class="ov-rep small">${r.reps.map((x, i) => html`${i ? ', ' : ''}<span class=${x.main ? '' : 'muted'} title=${x.main ? 'Hauptzug' : ''}>✓ ${x.name}</span>`)}</td>`}
               </tr>`;
@@ -950,6 +950,14 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, ac
     ${!token && html`<p class="muted small">Partien aus der Lichess-Datenbank gibt es nur mit Lichess-Anmeldung.${' '}<button class="link" onClick=${() => startLogin(returnTo)}>Mit Lichess anmelden</button></p>`}
     ${!cloudOn && html`<p class="muted small">Cloud-Bewertung ist aus. Beim Einschalten gehen die Stellung und deine IP-Adresse an chessdb.cn (Server in China).</p>`}
   </div>`;
+}
+
+/** Ergebnisbalken wie bei Lichess: Weiß / Remis / Schwarz in Prozent; zu schmale Teile ohne Zahl. */
+function WdlBar({ w, d, b }) {
+  const n = w + d + b || 1;
+  const pc = x => Math.round((x / n) * 100);
+  const seg = (cls, x, label) => html`<i class=${cls} style=${{ width: `${(x / n) * 100}%` }}>${pc(x) >= 12 ? `${pc(x)}%` : ''}</i>`;
+  return html`<div class="wdlbar" title=${`Weiß gewinnt ${pc(w)} %, Remis ${pc(d)} %, Schwarz gewinnt ${pc(b)} %`}>${seg('w', w)}${seg('d', d)}${seg('b', b)}</div>`;
 }
 
 /** Auswahl der Bedenkzeit für die Lichess-Datenbank. */
@@ -1014,7 +1022,7 @@ function ExplorerPanel({ fen, settings, setSettings, returnTo, onPlay }) {
                     <td><b>${de(m.san)}</b></td>
                     <td class="right muted">${total ? Math.round((n / total) * 100) : 0} %</td>
                     <td class="right muted">${fmt(n)}</td>
-                    <td class="wide"><div class="wdlbar"><i class="w" style=${{ width: p(m.white) }}>${Math.round((m.white / n) * 100)}</i><i class="d" style=${{ width: p(m.draws) }}></i><i class="b" style=${{ width: p(m.black) }}>${Math.round((m.black / n) * 100)}</i></div></td>
+                    <td class="wide"><${WdlBar} w=${m.white} d=${m.draws} b=${m.black} /></td>
                   </tr>`;
                 })}
               </tbody>

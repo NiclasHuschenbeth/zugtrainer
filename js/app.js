@@ -685,7 +685,7 @@ function App() {
       saveRep=${r => { scratch.current = { ...scratch.current, rep: r }; keepScratch(); }}
       onPos=${at => { scratch.current = { ...scratch.current, at }; keepScratch(); }}
       onExit=${() => go('home')} free=${true} refs=${refOnly}
-      ownReps=${vdb.repertoires.filter(r => !isCourseId(r.id) && !r.combo && !r.locked)}
+      ownReps=${vdb.repertoires.filter(r => !r.combo && !r.locked && !r.lock && r.chapters && r.chapters.length)}
       onSaveAs=${({ name, color, chapters, at }) => {
         const id = addRepertoire({ name, color, chapters: chapters.map((c, i) => ({ ...c, name: chapters.length === 1 && c.name === 'Analyse' ? 'Kapitel 1' : c.name || `Kapitel ${i + 1}` })) });
         setView({ name: 'edit', repId: id, at, backTo: { name: 'analyse' } });

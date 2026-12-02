@@ -43,12 +43,17 @@ const NAGS = { 1: '!', 2: '?', 3: '!!', 4: '??', 5: '!?', 6: '?!' };
 /** Stellungsbewertungen (PGN-NAG -> Symbol) */
 export const POS_NAGS = { 10: '=', 13: '∞', 14: '⩲', 15: '⩱', 16: '±', 17: '∓', 18: '+−', 19: '−+' };
 
+// ChessBase schreibt Bewertungszeichen in Kommentaren als Zeichen aus dem Unicode-Privatbereich (zeigt der Browser als Kästchen).
+// Zuordnung aus dem Zusammenhang der Kurstexte erschlossen.
+const CB_SYMBOLS = { '\ue02f': '⩲', '\ue02e': '⩱', '\ue00a': '±', '\ue01a': '∓' };
+const cbSymbols = text => text.replace(/[\ue000-\uf8ff]/g, ch => CB_SYMBOLS[ch] || '');
+
 function commentInfo(data) {
   const texts = [];
   const shapes = [];
   for (const raw of [...(data.startingComments || []), ...(data.comments || [])]) {
     const c = parseComment(raw);
-    if (c.text) texts.push(c.text);
+    if (c.text) texts.push(cbSymbols(c.text));
     for (const s of c.shapes) {
       const orig = makeSquare(s.from);
       const dest = makeSquare(s.to);

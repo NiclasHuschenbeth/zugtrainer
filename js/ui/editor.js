@@ -5,7 +5,7 @@ import { INITIAL_FEN, makeFen } from 'chessops/fen.js';
 import { makeSanAndPlay, parseSan } from 'chessops/san.js';
 import { parseSquare, parseUci } from 'chessops/util.js';
 import { moveKeys, moveLabel, moveText, posFromFen, turnOf, whiteLabel } from '../lib/repertoire.js';
-import { downloadPgn } from '../lib/pgnexport.js';
+import { downloadPgn, toPgn } from '../lib/pgnexport.js';
 import { StockfishEngine, formatScore } from '../lib/engine.js';
 import { PRESETS, SPEEDS, explore, masterGames, masterPgn, speedKey, startLogin } from '../lib/lichess.js';
 import { cdbMoves, cdbQueue, formatCloud } from '../lib/chessdb.js';
@@ -343,6 +343,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
         <label class="check small" title="Zeigt die Züge, die an dieser Stelle schon im Repertoire stehen, als Pfeile"><input type="checkbox" checked=${arrows} onChange=${e => setSettings({ varArrows: e.target.checked })} /> Pfeile</label>
       </div>
       <${FenRow} fen=${fen} free=${free} onLoad=${loadFen} />
+      <${PgnRow} rep=${w} />
       ${refReps.length > 0 && (hits.length > 0 || known >= 0) && html`<div class="ref-line small" title="Züge aus deinen Repertoires in dieser Stellung (Details im Reiter „Repertoires“)">
         ${hits.length
           ? hits.map(h => html`<span class="ref-item"><span class="muted">${h.rep.name}:</span>${' '}${h.moves.length
@@ -361,7 +362,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
               ? html`<button class=${`btn small ${more ? 'on' : ''}`} aria-expanded=${more} onClick=${() => setMore(!more)} title="Als Repertoire speichern, Repertoire bearbeiten, PGN laden oder herunterladen">Speichern / Öffnen</button>`
               : html`<button class=${`btn small ${more ? 'on' : ''}`} aria-expanded=${more} onClick=${() => setMore(!more)} title="Name, Farbe, Kapitel, PGN-Export">⋯ Mehr</button>`}
             ${free && html`<button class="btn small" onClick=${clearAnalysis} title="Alle Züge löschen und mit der Grundstellung neu beginnen">Neu</button>`}
-            <button class="btn primary small" onClick=${onExit}>${free ? 'Schließen' : 'Fertig'}</button>
+            ${!free && html`<button class="btn primary small" onClick=${onExit}>Fertig</button>`}
           </span>
         </div>
         ${(!free || w.chapters.length > 1) && html`<select aria-label="Kapitel" value=${ci} onChange=${e => { setCi(+e.target.value); setPath([]); }}>
@@ -486,8 +487,8 @@ function AnalyseMenu({ w, orient, ownReps, fen, onSaveAs, onOpenRep, onLoadPgn }
             </select>
             <button class="btn small" onClick=${() => openId && onOpenRep(openId)}>Im Editor öffnen</button>
           </div>
-          <div class="muted small">Steht die aktuelle Stellung im Repertoire, öffnet der Editor direkt dort. Kurse lassen sich hier nicht bearbeiten.</div>`
-        : html`<div class="muted small">Du hast noch kein eigenes Repertoire. Kurse lassen sich hier nicht bearbeiten.</div>`}
+          <div class="muted small">Steht die aktuelle Stellung im Repertoire, öffnet der Editor direkt dort. Änderungen an einem Kurs gelten nur auf diesem Gerät (Kurse kommen auf jedem Gerät frisch vom Server).</div>`
+        : html`<div class="muted small">Du hast noch kein Repertoire.</div>`}
     </div>
     <div class="stack tight">
       <b>PGN laden</b>
@@ -499,9 +500,7 @@ function AnalyseMenu({ w, orient, ownReps, fen, onSaveAs, onOpenRep, onLoadPgn }
       <div class="row"><button class="btn small" disabled=${!pgn.trim()} onClick=${() => load(pgn)}>Ins Analyse-Brett laden</button></div>
       ${msg && html`<div class="msg bad small">${msg}</div>`}
     </div>
-    <div class="row">
-      <button class="btn small" disabled=${!hasMoves} onClick=${() => downloadPgn(w)}>Als PGN herunterladen</button>
-    </div>
+    <div class="muted small">PGN kopieren oder herunterladen: unter dem Brett.</div>
   </div>`;
 }
 
@@ -621,6 +620,26 @@ function FenRow({ fen, free, onLoad }) {
           <button class="btn small ghost" onClick=${() => { setText(null); setError(''); }}>Abbrechen</button>`
       : html`<button class="btn small" onClick=${copy} title="Aktuelle Stellung als FEN kopieren">${copied ? 'Kopiert ✓' : 'Kopieren'}</button>`}
     ${error && html`<div class="msg bad small fen-error">${error}</div>`}
+  </div>`;
+}
+
+/** Unter dem Brett: PGN kopieren oder herunterladen (wie bei Lichess unter „Teilen“). */
+function PgnRow({ rep }) {
+  const [copied, setCopied] = useState(false);
+  const empty = !rep.chapters.some(c => c.children.length);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(toPgn(rep));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Kopieren nicht erlaubt
+    }
+  };
+  return html`<div class="row pgn-row">
+    <span class="small muted">PGN</span>
+    <button class="btn small" disabled=${empty} onClick=${copy} title="Alle Züge mit Varianten und Kommentaren als PGN kopieren">${copied ? 'Kopiert ✓' : 'Kopieren'}</button>
+    <button class="btn small" disabled=${empty} onClick=${() => downloadPgn(rep)} title="Als PGN-Datei herunterladen">Herunterladen</button>
   </div>`;
 }
 

@@ -344,6 +344,7 @@ h3.flat { margin: 0; }
 .tree .mv.cur .gl { color: #fff; }
 .tree .var { color: var(--muted); font-size: .9rem; }
 .tree .var .mv { font-weight: 500; color: var(--text); }
+.tree .var .mv.cur, .tree .mv.cur { color: #fff; } /* ausgewählter Zug auch in Varianten gut lesbar */
 .tree .cmi { color: #3A6EA5; font-size: .88rem; margin-right: .4rem; }
 .node-tools { display: flex; flex-direction: column; gap: .5rem; border-top: 1px solid var(--line); padding-top: .7rem; }
 .node-tools textarea { font-family: inherit; font-size: .9rem; }
@@ -584,7 +585,8 @@ main.wide:has(> .editor.v2) { padding-top: 12px; padding-bottom: 12px; }
 .ed-head > select { order: 1; flex: 1 1 180px; min-width: 0; width: auto; }
 .ed-head > .row.between > .row { order: 2; flex: none; }
 .ed-head .ed-more { order: 3; flex: 1 1 100%; }
-.ed-head .ed-title { max-width: 40%; }
+.ed-head .ed-title { flex: 1 1 100%; max-width: 100%; white-space: normal; } /* Repertoirename ganz, eigene Zeile */
+.editor.free .ed-head .ed-title { flex: 0 1 auto; }
 .ed-title { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ed-head .btn.on { border-color: var(--primary); color: var(--primary); }
 .ed-more { border-top: 1px solid var(--line); padding-top: .6rem; max-height: 40vh; overflow: auto; }
@@ -622,6 +624,7 @@ main.wide:has(> .editor.v2) { padding-top: 12px; padding-bottom: 12px; }
 .ed-pane[hidden] { display: none; }
 /* Referenz: Züge aus den eigenen Repertoires */
 .fen-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem; margin-top: .4rem; }
+.pgn-row { gap: .4rem; margin-top: .3rem; align-items: center; }
 .fen-field { flex: 1 1 220px; min-width: 0; display: flex; align-items: center; gap: .45rem; }
 .fen-field input { flex: 1; min-width: 0; width: 100%; font: .8rem/1.3 ui-monospace, Consolas, monospace; padding: .35rem .5rem; }
 .fen-error { flex-basis: 100%; }

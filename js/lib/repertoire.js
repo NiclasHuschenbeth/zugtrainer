@@ -43,9 +43,15 @@ const NAGS = { 1: '!', 2: '?', 3: '!!', 4: '??', 5: '!?', 6: '?!' };
 /** Stellungsbewertungen (PGN-NAG -> Symbol) */
 export const POS_NAGS = { 10: '=', 13: '∞', 14: '⩲', 15: '⩱', 16: '±', 17: '∓', 18: '+−', 19: '−+' };
 
-// ChessBase schreibt Bewertungszeichen in Kommentaren als Zeichen aus dem Unicode-Privatbereich (zeigt der Browser als Kästchen).
-// Zuordnung aus dem Zusammenhang der Kurstexte erschlossen.
-const CB_SYMBOLS = { '\ue02f': '⩲', '\ue02e': '⩱', '\ue00a': '±', '\ue01a': '∓' };
+// ChessBase schreibt Bewertungs- und Kommentarzeichen als Zeichen aus dem Unicode-Privatbereich (der Browser zeigt Kästchen).
+// Zuordnung nach den Zeichennamen in ChessBases eigener Schrift „CBArialLink“ (z. B. E00A = plusminus, E02F = plusequal).
+const CB_SYMBOLS = {
+  '\ue000': '=∞', '\ue009': '∞', '\ue00a': '±', '\ue01a': '∓', '\ue02e': '⩱', '\ue02f': '⩲',
+  '\ue00b': '≤', '\ue00c': '≥', '\ue00d': '△', '\ue00e': '«', '\ue00f': '»', '\ue010': '×',
+  '\ue011': '←', '\ue012': '↑', '\ue013': '→', '\ue014': '↓', '\ue015': '↔', '\ue016': '↕', '\ue017': '⇆', '\ue018': '⇔', '\ue019': '⇗',
+  '\ue01c': '⊕', '\ue01d': '⨀', '\ue01f': '⊥', '\ue022': '▽', '\ue023': '○',
+  '\ue024': '♔', '\ue025': '♕', '\ue026': '♖', '\ue027': '♗', '\ue028': '♘', '\ue029': '♙',
+};
 const cbSymbols = text => text.replace(/[\ue000-\uf8ff]/g, ch => CB_SYMBOLS[ch] || '');
 
 function commentInfo(data) {

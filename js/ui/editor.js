@@ -311,6 +311,14 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
 
   // Am Computer wie bei Lichess: Stockfish oben, darunter die Notation, darunter Übersicht & Co. Auf dem Handy ist Stockfish ein Reiter.
   const infoTab = !narrow && (tab === 'moves' || tab === 'engine') ? 'overview' : tab;
+  // Am Computer wie bei Lichess: Notation in voller Höhe, Leiste unten; ein Knopf klappt das Fenster auf (nochmal: zu). Zustand wird gemerkt.
+  const panelOpen = narrow || settings.edPanel !== false;
+  const pickTab = k => {
+    if (narrow) return setTab(k);
+    if (panelOpen && infoTab === k) return setSettings({ edPanel: false });
+    setTab(k);
+    if (!panelOpen) setSettings({ edPanel: true });
+  };
   const TABS = [['moves', 'Züge'], ['overview', 'Übersicht'], ...(narrow ? [['engine', 'Stockfish']] : []), ['cloud', 'Cloud'], ['db', 'Datenbank'], ...(refs.length ? [['refs', 'Repertoires']] : []), ['games', 'Partien']];
   const enginePanel = html`<${EnginePanel} fen=${fen} enabled=${settings.engine} setEnabled=${v => setSettings({ engine: v })} lines=${Math.min(5, Math.max(1, settings.engineLines || 3))} setLines=${n => setSettings({ engineLines: n })} onPlayLine=${playLine} onBest=${setBest} orientation=${orient} />`;
 
@@ -347,7 +355,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
       ${refReps.length > 0 && (hits.length > 0 || known >= 0) && html`<div class="ref-line small" title="Züge aus deinen Repertoires in dieser Stellung (Details im Reiter „Repertoires“)">
         ${hits.length
           ? hits.map(h => html`<span class="ref-item"><span class="muted">${h.rep.name}:</span>${' '}${h.moves.length
-              ? html`${h.moves.slice(0, 3).map((m, i) => html`${i ? ' ' : ''}<button class=${`link ref-move ${m.main && m.own ? 'main' : ''}`} onClick=${() => playSan(m.san)}>${moveText(fen, m.san)}</button>`)}${h.moves.length > 3 && html`${' '}<button class="link muted" title="Alle Züge im Reiter „Repertoires“" onClick=${() => setTab('refs')}>+${h.moves.length - 3}</button>`}`
+              ? html`${h.moves.slice(0, 3).map((m, i) => html`${i ? ' ' : ''}<button class=${`link ref-move ${m.main && m.own ? 'main' : ''}`} onClick=${() => playSan(m.san)}>${moveText(fen, m.san)}</button>`)}${h.moves.length > 3 && html`${' '}<button class="link muted" title="Alle Züge im Reiter „Repertoires“" onClick=${() => { setTab('refs'); if (!narrow && !panelOpen) setSettings({ edPanel: true }); }}>+${h.moves.length - 3}</button>`}`
               : html`<span class="muted">Variante endet</span>`}</span>`)
           : html`<span class="muted">Nicht mehr im Repertoire (zuletzt ${lastText})</span>`}
       </div>`}
@@ -403,7 +411,8 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
       ${!narrow && html`<div class=${`card ed-engine ${settings.engine ? 'on' : ''}`}>${enginePanel}</div>`}
 
       <div class="ed-tabs tabs" role="tablist">
-        ${TABS.map(([k, t]) => html`<button role="tab" aria-selected=${infoTab === k} class=${`${infoTab === k ? 'on' : ''} ${k === 'moves' ? 'only-narrow' : ''}`} onClick=${() => setTab(k)}>${t}</button>`)}
+        ${TABS.map(([k, t]) => html`<button role="tab" aria-selected=${panelOpen && infoTab === k} aria-expanded=${narrow ? undefined : panelOpen && infoTab === k} class=${`${panelOpen && infoTab === k ? 'on' : ''} ${k === 'moves' ? 'only-narrow' : ''}`} onClick=${() => pickTab(k)} title=${narrow ? '' : panelOpen && infoTab === k ? 'Zuklappen' : 'Aufklappen'}>${k === 'overview' ? '📖 ' : ''}${t}</button>`)}
+        ${!narrow && html`<button class="ed-panel-toggle" onClick=${() => setSettings({ edPanel: !panelOpen })} title=${panelOpen ? 'Fenster zuklappen: Notation in voller Höhe' : 'Fenster aufklappen'}>${panelOpen ? '▾' : '▴'}</button>`}
       </div>
 
       <div class=${`card ed-moves ${narrow && infoTab !== 'moves' ? 'off' : ''}`}>
@@ -434,9 +443,9 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
           : html`<p class="muted small">Spiele einen Zug auf dem Brett, um zu beginnen.</p>`}
       </div>
 
-      <div class=${`card ed-info ${infoTab === 'moves' ? 'off' : ''}`}>
+      <div class=${`card ed-info ${infoTab === 'moves' || !panelOpen ? 'off' : ''}`}>
         <div class="ed-pane" hidden=${infoTab !== 'overview'}>
-          <${OverviewPanel} fen=${fen} settings=${settings} setSettings=${setSettings} returnTo=${free ? { name: 'analyse' } : { name: 'edit', repId: w.id }} hits=${hits} hasRefs=${refReps.length > 0} active=${infoTab === 'overview'} onPlay=${playSan} />
+          <${OverviewPanel} fen=${fen} settings=${settings} setSettings=${setSettings} returnTo=${free ? { name: 'analyse' } : { name: 'edit', repId: w.id }} hits=${hits} hasRefs=${refReps.length > 0} active=${panelOpen && infoTab === 'overview'} onPlay=${playSan} />
         </div>
         ${narrow && html`<div class="ed-pane" hidden=${infoTab !== 'engine'}>${enginePanel}</div>`}
         <div class="ed-pane" hidden=${infoTab !== 'cloud'}>
@@ -449,7 +458,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
           <${RefPanel} refs=${refs} refOff=${refOff} setRefOff=${v => setSettings({ refOff: v })} hits=${hits} fen=${fen} known=${known} lastText=${lastText} onPlay=${playSan} />
         </div>`}
         <div class="ed-pane" hidden=${infoTab !== 'games'}>
-          <${ModelGamesPanel} fen=${fen} token=${settings.lichessToken} orientation=${orient} active=${infoTab === 'games'} />
+          <${ModelGamesPanel} fen=${fen} token=${settings.lichessToken} orientation=${orient} active=${panelOpen && infoTab === 'games'} />
         </div>
       </div>
     </div>

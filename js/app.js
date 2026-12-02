@@ -470,7 +470,7 @@ function App() {
   if (!db) return html`<p class="loading">Lade Modern Chess Trainer …</p>`;
 
   // Zugangssperre: angemeldet und mindestens ein Kurs freigeschaltet. Offline zählt die letzte erfolgreiche Prüfung (30 Tage).
-  if (cloudEnabled()) {
+  if (cloudEnabled() && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { // lokal (Entwicklung) ohne Sperre
     const cached = readAccess();
     const cacheOk = !!account && !!cached && cached.ok && cached.userId === account.userId && Date.now() - cached.at < 30 * 864e5;
     const open = !!account && (access === 'ok' || (access === 'unknown' && cacheOk));

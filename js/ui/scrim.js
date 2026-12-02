@@ -189,9 +189,32 @@ class Game {
     const fen = this.fen;
     this.thinking = true;
     this.sync();
-    const { preset, token, maiaElo } = this.opts();
+    const { preset, token, maiaElo, stay } = this.opts();
     let pick = null;
-    if (preset === 'maia') pick = await this.maia(fen, maiaElo || MAIA_DEFAULT);
+    // „Gegner bleibt im Repertoire“: solange das Repertoire hier Gegnerzüge kennt, nur einen davon spielen
+    // (gewichtet nach Häufigkeit in der Lichess-Datenbank, sonst gleich oft). Sonst beginnt eine Schwarz-Partie
+    // gegen ein Repertoire für 1.Sf3/1.c4 schon mit 1.e4 außerhalb der Vorbereitung.
+    const inRep = this.phase === 'prep' ? this.index.get(epdOf(fen)) : null;
+    if (stay && inRep && inRep.size) {
+      const sans = [...inRep.keys()];
+      let w = sans.map(() => 1);
+      if (preset !== 'maia' && preset !== 'sf' && token) {
+        try {
+          const data = await explore(fen, preset, token);
+          const by = new Map(data.moves.map(m => [m.san, m.white + m.draws + m.black]));
+          w = sans.map(s => (by.get(s) || 0) + 1);
+        } catch {
+          // ohne Datenbank: alle Repertoire-Züge gleich oft
+        }
+      }
+      let x = Math.random() * w.reduce((a, b) => a + b, 0);
+      const i = Math.max(0, w.findIndex(v => (x -= v) < 0));
+      const move = parseSan(posFromFen(fen), sans[i]);
+      if (move) pick = { move, share: null, rep: true };
+    }
+    if (pick) {
+      // schon gewählt (Repertoire-Zug)
+    } else if (preset === 'maia') pick = await this.maia(fen, maiaElo || MAIA_DEFAULT);
     else try {
       if (preset === 'sf') throw new Error('Stockfish als Gegner');
       const data = await explore(fen, preset, token);
@@ -350,7 +373,7 @@ export function Scrim({ rep, reps = [], onSwitch, settings, setSettings, onGrade
   // Datenbank ohne Lichess-Anmeldung: Maia spielt stattdessen (das Brett bleibt, daneben ein Hinweis)
   const dbNoLogin = opp === 'db' && !token;
   const preset = opp === 'db' ? (token ? dbPreset : 'maia') : opp;
-  optsRef.current = { preset, token, sound: settings.sound, maiaElo: opp === 'db' ? PRESET_ELO[dbPreset] || maiaElo : maiaElo };
+  optsRef.current = { preset, token, sound: settings.sound, stay: settings.scrimStay !== false, maiaElo: opp === 'db' ? PRESET_ELO[dbPreset] || maiaElo : maiaElo };
   const setOpp = v => setSettings({ opponent: v, ...(legacy ? { oppDb: legacy } : {}) });
   const gradeRef = useRef(onGrade);
   gradeRef.current = onGrade;
@@ -439,6 +462,12 @@ export function Scrim({ rep, reps = [], onSwitch, settings, setSettings, onGrade
         </select>
       </label>`}
       ${(opp === 'maia' || dbNoLogin) && maiaCached === false && !maiaReady && html`<p class="muted small">Maia wird beim ersten Gegnerzug geladen: einmalig ca. 22 MB, danach auch ohne Internet. Am Handy am besten im WLAN starten.</p>`}
+      <label class="check small" title="Aus: Der Gegner zieht wie in echten Partien. So findest du Lücken in deinem Repertoire.">
+        <input type="checkbox" checked=${settings.scrimStay !== false} onChange=${e => setSettings({ scrimStay: e.target.checked })} /> Gegner spielt Züge aus meinem Repertoire
+      </label>
+      <p class="muted small scrim-stay-hint">${settings.scrimStay !== false
+        ? 'Solange dein Repertoire eine Antwort kennt, wählt der Gegner einen der Züge daraus. Endet die Variante, spielt er frei weiter.'
+        : 'Der Gegner zieht wie in echten Partien, auch Züge, die dein Repertoire nicht behandelt. So findest du Lücken.'}</p>
       <div class="status">${status}</div>
       ${g && g.moves.length > 0 && html`<div class="tree">${de(g.moves.join(' '))}</div>`}
       <div class="row trainer-actions">

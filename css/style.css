@@ -580,7 +580,7 @@ main.wide:has(> .editor.v2) { padding-top: 12px; padding-bottom: 12px; }
 .editor.v2 { --ed-h: max(500px, calc(100vh - 78px)); min-height: var(--ed-h); grid-template-columns: minmax(0, min(var(--board-px), calc(var(--ed-h) - 110px))) minmax(340px, 1fr); align-items: stretch; }
 @supports (height: 100dvh) { .editor.v2 { --ed-h: max(500px, calc(100dvh - 78px)); } }
 .editor.v2 .editor-board { min-width: 0; } /* Brett + Pfeiltasten + FEN + Repertoire-Zeile: ist die Spalte höher, wächst der Editor mit (nie über die Fußzeile) */
-.editor.v2 .editor-side { contain: size; min-height: 0; gap: 6px; } /* rechte Seite bestimmt die Höhe nicht mit, sie scrollt innen */
+.editor.v2 .editor-side { contain: size; min-height: 0; gap: 6px; overflow: hidden; } /* rechte Seite bestimmt die Höhe nicht mit, sie scrollt innen */
 .editor.v2 .card { padding: 10px 12px; gap: .45rem; }
 /* Kopf in einer Zeile: Name, Kapitelauswahl, Knöpfe */
 .ed-head { order: 0; flex: none; flex-direction: row; flex-wrap: wrap; align-items: center; gap: .5rem .7rem; }
@@ -606,7 +606,7 @@ main.wide:has(> .editor.v2) { padding-top: 12px; padding-bottom: 12px; }
 .ed-engine .pv { font-size: .8rem; padding: 0 .2rem; gap: .4rem; line-height: 1.45; }
 .ed-engine .ev { min-width: 2.9rem; font-size: .74rem; padding: 0 .2rem; }
 .ed-engine .pv-help { display: none; }
-.ed-head { padding-top: 6px !important; padding-bottom: 6px !important; }
+.ed-head { padding-top: 6px !important; padding-bottom: 6px !important; flex: 0 1 auto !important; min-height: 2.6rem; overflow: auto; } /* offenes Menü: Kopf scrollt innen statt über die Fußzeile zu ragen */
 .ed-head .btn.small { padding-top: .2rem; padding-bottom: .2rem; }
 .ed-engine .card { border: 0; box-shadow: none; padding: 0; background: none; gap: .35rem; }
 .ed-engine:not(.on) .card { gap: 0; }
@@ -624,7 +624,7 @@ main.wide:has(> .editor.v2) { padding-top: 12px; padding-bottom: 12px; }
 .ed-panel-toggle:hover { color: var(--primary); }
 .ed-tabs button { padding: .35rem .55rem; white-space: nowrap; }
 .ed-tabs .only-narrow { display: none; }
-.ed-info { order: 3; flex: 0 0 50%; min-height: 150px; overflow: auto; } /* aufgeklappt: über dem unteren Teil der Notation */
+.ed-info { order: 3; flex: 0 1 50%; min-height: 110px; overflow: auto; } /* aufgeklappt: über dem unteren Teil der Notation */
 .ed-info .card { border: 0; box-shadow: none; padding: 0; background: none; }
 .ed-pane[hidden] { display: none; }
 /* Referenz: Züge aus den eigenen Repertoires */
@@ -694,7 +694,8 @@ div.pv:hover { background: none; }
   .editor.v2 { height: auto; display: block; }
   /* Das Brett bleibt beim Scrollen oben stehen: man kann immer ziehen */
   .editor.v2 .editor-board { overflow: visible; position: sticky; top: 0; z-index: 5; background: var(--bg); padding-bottom: 6px; margin: 0 -12px; padding-left: 12px; padding-right: 12px; }
-  .editor.v2 .editor-side { height: auto; contain: none; margin-top: 8px; }
+  .editor.v2 .editor-side { height: auto; contain: none; margin-top: 8px; overflow: visible; }
+  .ed-head { overflow: visible; }
   .ed-tabs { order: 1; position: sticky; z-index: 4; }
   .ed-tabs .only-narrow { display: inline-block; }
   .ed-tabs { gap: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

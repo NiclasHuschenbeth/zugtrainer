@@ -478,8 +478,8 @@ function Status({ e, rep }) {
 
 /**
  * Nur der zuletzt gespielte Zug mit seinem Kommentar (keine ganze Zugliste: Kommentare weiter vorn könnten
- * spätere Züge verraten). Während auf die Antwort gewartet wird, bleibt der Kommentar des Gegnerzugs verborgen,
- * er kann den gesuchten Zug nennen; er erscheint, sobald der eigene Zug gespielt ist.
+ * spätere Züge verraten). Folgt auf den Gegnerzug direkt eine Abfrage, bleibt sein Kommentar verborgen
+ * (er kann den gesuchten Zug nennen).
  */
 function MoveList({ e, line }) {
   const shown = e ? e.shown : 0;
@@ -487,11 +487,11 @@ function MoveList({ e, line }) {
   const i = shown - 1;
   const n = line.nodes[i];
   const before = i ? line.nodes[i - 1].fen : line.startFen;
-  const asking = e && e.waiting && e.phase === 'quiz';
-  const off = e && explainOf(e.opts()) === 'off';
+  // Kommentar nur, wenn er nichts verrät: wird gleich danach abgefragt, gar nicht erst zeigen (sonst flackert er kurz auf)
+  const show = e ? e.commentVisible(i) : !!n.comment;
   return html`<div class="movelist last-only">
     <div class="small muted">Letzter Zug</div>
     <b class="mv-last">${moveText(before, n.san)}${n.glyph || ''}</b>
-    ${n.comment && !asking && !off && html`<p class=${`cm ${e && e.paused ? 'cm-hl' : ''}`}>${n.comment}</p>`}
+    ${show && html`<p class=${`cm ${e && e.paused ? 'cm-hl' : ''}`}>${n.comment}</p>`}
   </div>`;
 }

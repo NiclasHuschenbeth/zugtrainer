@@ -8,7 +8,17 @@ Die Texte stehen in $dollar$-Quotes; vorhandene Kurse gleicher id werden aktuali
 import io
 import json
 import os
+import re
 import sys
+
+
+# Mitkopierter Ablefy-Text (Quiz-Ankündigung, nächste Aufgabe, Navigation) wird abgeschnitten, vorangestellte Beschriftungen wie „Antwort 2:“ entfernt.
+_REST = re.compile(r'\s*(Es ist Zeit f(ü|ue)r ein Quiz|Abschluss-Quiz|Aufgabe\s*\d+|LEKTION NEUSTARTEN|KURSINHALT).*$', re.S)
+_LABEL = re.compile(r'^\s*Antwort\s*\d+\s*:?\s*')
+
+
+def clean(text):
+    return _LABEL.sub('', _REST.sub('', text)).strip()
 
 
 def lit(tag, text):
@@ -19,6 +29,7 @@ def lit(tag, text):
 def main(out, cid, product, name, color, pgn, sol, vid, append=None):
     p = io.open(pgn, encoding='utf-8-sig').read()
     s = json.load(io.open(sol, encoding='utf-8'))['keySolutions'] if sol != '-' else {}
+    s = {k: clean(t) for k, t in s.items()}
     v = json.load(io.open(vid, encoding='utf-8')) if vid != '-' else {}
     assert color in ('white', 'black')
     sql = (

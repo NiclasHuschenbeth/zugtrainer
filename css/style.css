@@ -815,3 +815,11 @@ div.start-opt { cursor: default; }
 .scrim-start { display: flex; flex-wrap: wrap; gap: .3rem .8rem; align-items: center; justify-content: space-between; }
 
 .pgn-import textarea { width: 100%; font-family: monospace; font-size: .85rem; }
+
+/* Ausgeblendete eigene Repertoires auf der Startseite */
+.hidden-reps summary { cursor: pointer; font-weight: 600; }
+.hidden-reps[open] summary { margin-bottom: .4rem; }
+.hidden-list { display: flex; flex-direction: column; }
+.hidden-row { display: flex; align-items: center; gap: .6rem; padding: .45rem 0; border-top: 1px solid var(--line); min-height: 44px; }
+.hidden-row:first-child { border-top: 0; }
+.hidden-row .grow { flex: 1; }

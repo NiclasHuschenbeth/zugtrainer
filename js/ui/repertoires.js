@@ -21,7 +21,7 @@ function TodayStrip({ db, setGoal, train, onAdd }) {
   const a = db.activity;
   const today = a.days[dayKey()] || 0;
   const streak = streakOf(a);
-  const stats = db.repertoires.map(rep => ({ rep, s: repStats(rep, db.progress[rep.id] || {}, !!db.settings.alts, scopeOf(db.settings, rep)) }));
+  const stats = db.repertoires.filter(rep => !rep.hidden).map(rep => ({ rep, s: repStats(rep, db.progress[rep.id] || {}, !!db.settings.alts, scopeOf(db.settings, rep)) }));
   const due = stats.reduce((n, x) => n + x.s.due, 0);
   const next = stats.filter(x => x.s.due).sort((x, y) => y.s.due - x.s.due)[0];
   return html`<div class="card today">
@@ -55,11 +55,12 @@ function WeekMini({ activity }) {
 
 const addSample = addRepertoire => addRepertoire({ name: SAMPLE_NAME, color: SAMPLE_COLOR, chapters: parseRepertoirePgn(SAMPLE_PGN) });
 
-export function RepertoiresView({ db, setGoal, setSettings, addRepertoire, newRepertoire, train, open, go, account, openLogin, moreCourses, hasCourses, courseBusy, onAddCourse, onChooseCourses, removeMany, onCombine }) {
+export function RepertoiresView({ db, setGoal, setSettings, addRepertoire, newRepertoire, train, open, go, account, openLogin, moreCourses, hasCourses, courseBusy, onAddCourse, onChooseCourses, removeMany, hideMany, unhide, onCombine }) {
   const [uploadOpen, setUploadOpen] = useState(() => !!pendingStudy());
   const [editing, setEditing] = useState(false); // "Liste bearbeiten": mehrere Repertoires auf einmal entfernen
   const [picked, setPicked] = useState(() => new Set());
-  const reps = color => db.repertoires.filter(r => r.color === color);
+  const reps = color => db.repertoires.filter(r => r.color === color && !r.hidden);
+  const hiddenReps = db.repertoires.filter(r => r.hidden);
   const hasProgress = Object.values(db.progress).some(p => Object.keys(p).length > 0);
   const onboarding = !db.settings.onboarded && !db.sync.last;
   if (onboarding) {
@@ -82,14 +83,20 @@ export function RepertoiresView({ db, setGoal, setSettings, addRepertoire, newRe
     setPicked(new Set());
   };
   const isCourse = id => String(id).startsWith('course-');
+  const pickedOwn = [...picked].filter(id => !isCourse(id)).length;
+  // Ausblenden: alles bleibt erhalten (eigene Repertoires unten unter „Ausgeblendet“, Kurse unter „Weitere freigeschaltete Kurse“)
+  const hidePicked = () => {
+    hideMany([...picked]);
+    stopEdit();
+  };
+  // Löschen gibt es nur für eigene Repertoires; ausgewählte Kurse werden dabei nur ausgeblendet
   const removePicked = () => {
     const ids = [...picked];
     const courses = ids.filter(isCourse).length;
     const own = ids.length - courses;
-    const parts = [];
-    if (own) parts.push(`${own} ${own === 1 ? 'Repertoire wird' : 'Repertoires werden'} samt Lernfortschritt gelöscht`);
-    if (courses) parts.push(`${courses} ${courses === 1 ? 'Kurs wird' : 'Kurse werden'} ausgeblendet (Lernstand bleibt, zurückholen unter „Weitere freigeschaltete Kurse“)`);
-    if (!confirm(parts.join('.\n') + '.')) return;
+    const parts = [`${own} ${own === 1 ? 'Repertoire wird' : 'Repertoires werden'} samt Lernfortschritt endgültig gelöscht. Das lässt sich nicht rückgängig machen`];
+    if (courses) parts.push(`${courses} ${courses === 1 ? 'Kurs kann' : 'Kurse können'} nicht gelöscht werden und ${courses === 1 ? 'wird' : 'werden'} nur ausgeblendet`);
+    if (!confirm(parts.join('.\n') + '.\n\nNur aus der Liste nehmen? Dann „Abbrechen“ und „Ausblenden“ wählen.')) return;
     removeMany(ids);
     stopEdit();
   };
@@ -129,13 +136,23 @@ export function RepertoiresView({ db, setGoal, setSettings, addRepertoire, newRe
       ${editing
         ? html`<span class="muted small">${picked.size} ausgewählt</span>
             <span class="row">
-              <button class="btn small danger" disabled=${!picked.size} onClick=${removePicked}>Ausgewählte entfernen</button>
+              <button class="btn small" disabled=${!picked.size} onClick=${hidePicked} title="Aus der Startliste nehmen. Inhalt und Lernstand bleiben, zurückholen jederzeit möglich">Ausblenden</button>
+              <button class="btn small danger" disabled=${!pickedOwn} onClick=${removePicked} title=${pickedOwn ? 'Eigene Repertoires samt Lernfortschritt endgültig löschen' : 'Kurse kann man nur ausblenden'}>Löschen</button>
               <button class="btn small ghost" onClick=${stopEdit}>Fertig</button>
             </span>`
         : html`<span></span><button class="link small" onClick=${() => setEditing(true)}>Liste bearbeiten</button>`}
     </div>`}
     ${group('Mit Weiß', reps('white'))}
     ${group('Mit Schwarz', reps('black'))}
+    ${hiddenReps.length > 0 && !editing && html`<details class="card hidden-reps">
+      <summary>Ausgeblendet (${hiddenReps.length})</summary>
+      <p class="muted small">Diese Repertoires stehen nicht in der Liste und zählen nicht bei den fälligen Zügen. Inhalt und Lernstand bleiben erhalten.</p>
+      <div class="hidden-list">${hiddenReps.map(rep => html`<div class="hidden-row" key=${rep.id}>
+        <button class="link" onClick=${() => open(rep.id)}>${rep.name}</button>
+        <span class="muted small grow">${rep.color === 'white' ? 'Weiß' : 'Schwarz'}</span>
+        <button class="btn small" onClick=${() => unhide(rep.id)}>Einblenden</button>
+      </div>`)}</div>
+    </details>`}
     ${hasCourses && moreCourses && !editing && html`<${MoreCourses} courses=${moreCourses} busy=${courseBusy} onAdd=${onAddCourse} onChoose=${onChooseCourses} />`}
     ${!none && html`<${WeekMini} activity=${db.activity} />`}
   </div>`;
@@ -285,7 +302,7 @@ export function RepertoireView(props) {
   </div>`;
 }
 
-function OpenRepertoireView({ db, rep, train, setSettings, attachKeySolutions, edit, editAt, scrim, compare, remove, back, isCourse }) {
+function OpenRepertoireView({ db, rep, train, setSettings, attachKeySolutions, edit, editAt, scrim, compare, remove, hide, unhide, back, isCourse }) {
   const scope = scopeOf(db.settings, rep);
   const lessons = lessonsOf(rep);
   const prio = hasPriority(rep);
@@ -362,11 +379,16 @@ function OpenRepertoireView({ db, rep, train, setSettings, attachKeySolutions, e
           <${MenuItem} title="Testpartie" hint="Dein Repertoire gegen echte Gegnerzüge spielen" onClick=${() => scrim(rep.id)} />
           ${rep.chapters.length > 0 && html`<${MenuItem} title="Als PGN herunterladen" hint="Alle Kapitel mit Varianten, Kommentaren und Pfeilen in einer Datei" onClick=${() => downloadPgn(rep)} />`}
           <${MenuDivider} />
+          ${!isCourse && (rep.hidden
+            ? html`<${MenuItem} title="Wieder auf der Startseite zeigen" hint="Holt das Repertoire zurück in die Liste" onClick=${unhide} />`
+            : html`<${MenuItem} title="Ausblenden" hint="Aus der Startliste nehmen; Inhalt und Lernstand bleiben, zurückholen jederzeit" onClick=${hide} />`)}
           ${isCourse
             ? html`<${MenuItem} title="Kurs ausblenden" hint="Lernstand bleibt; zurückholen auf der Startseite unter „Weitere freigeschaltete Kurse“" onClick=${() => confirm(`Kurs „${rep.name}“ aus der Liste nehmen? Dein Lernstand bleibt erhalten.`) && remove()} />`
             : rep.combo
               ? html`<${MenuItem} title="Kombination löschen" danger=${true} onClick=${() => confirm(`Kombiniertes Repertoire „${rep.name}“ löschen? Die Repertoires darin und ihr Lernstand bleiben erhalten.`) && remove()} />`
-              : html`<${MenuItem} title="Repertoire löschen" danger=${true} onClick=${() => confirm(`Repertoire „${rep.name}“ samt Lernfortschritt löschen?`) && remove()} />`}
+              : html`<${MenuItem} title="Repertoire löschen" danger=${true} onClick=${() => confirm(`Repertoire „${rep.name}“ samt Lernfortschritt endgültig löschen? Das lässt sich nicht rückgängig machen.
+
+Nur aus der Startliste nehmen geht mit „Ausblenden“.`) && remove()} />`}
         <//>
       </div>
       <div class="progress"><div style=${{ width: `${pct}%` }}></div></div>

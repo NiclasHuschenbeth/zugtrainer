@@ -664,6 +664,12 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
       };
     });
 
+  /** Eigenes Repertoire aus der Startliste nehmen oder zurückholen (bleibt samt Lernstand erhalten). Kurse: wie ausblenden. */
+  const hideRepertoire = (id, on = true) => {
+    if (isCourseId(id)) return on && removeRepertoire(id);
+    update(cur => ({ repertoires: cur.repertoires.map(r => (r.id === id ? { ...r, hidden: on || undefined, updatedAt: Date.now() } : r)) }));
+  };
+
   /** Auswahl übernehmen: gewählte Kurse laden, die anderen ausblenden (Lernstand bleibt). */
   const applyChoice = sel => {
     const ids = entitled.map(r => String(r.id));
@@ -864,6 +870,11 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
         removeRepertoire(rep.id);
         go('home');
       }}
+      hide=${() => {
+        hideRepertoire(rep.id, true);
+        go('home');
+      }}
+      unhide=${() => hideRepertoire(rep.id, false)}
       isCourse=${isCourseId(rep.id)}
       back=${() => go('home')}
       openLogin=${cloudEnabled() ? () => setShowAccount(true) : null}
@@ -890,6 +901,8 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
       onChooseCourses=${() => setChoice({ first: false })}
       onCombine=${refOnly.length >= 2 ? () => go('combo') : null}
       removeMany=${ids => ids.forEach(removeRepertoire)}
+      hideMany=${ids => ids.forEach(id => hideRepertoire(id, true))}
+      unhide=${id => hideRepertoire(id, false)}
     />`;
   }
 

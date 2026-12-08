@@ -352,7 +352,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
         <label class="check small" title="Zeigt die Züge, die an dieser Stelle schon im Repertoire stehen, als Pfeile"><input type="checkbox" checked=${arrows} onChange=${e => setSettings({ varArrows: e.target.checked })} /> Pfeile</label>
       </div>
       <${FenRow} fen=${fen} free=${free} onLoad=${loadFen} />
-      <${PgnRow} rep=${w} />
+      <${PgnRow} rep=${w} chapter=${chapter} />
       ${refReps.length > 0 && (hits.length > 0 || known >= 0) && html`<div class="ref-line small" title="Züge aus deinen Repertoires in dieser Stellung (Details im Reiter „Repertoires“)">
         ${hits.length
           ? hits.map(h => html`<span class="ref-item"><span class="muted">${h.rep.name}:</span>${' '}${h.moves.length
@@ -634,12 +634,14 @@ function FenRow({ fen, free, onLoad }) {
 }
 
 /** Unter dem Brett: PGN kopieren oder herunterladen (wie bei Lichess unter „Teilen“). */
-function PgnRow({ rep }) {
+function PgnRow({ rep, chapter }) {
   const [copied, setCopied] = useState(false);
   const empty = !rep.chapters.some(c => c.children.length);
+  const several = rep.chapters.length > 1;
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(toPgn(rep));
+      // Kopieren nimmt nur das Kapitel, das gerade offen ist (beim Einfügen woanders zählt meist nur die erste Partie)
+      await navigator.clipboard.writeText(toPgn(several ? { ...rep, chapters: [chapter] } : rep));
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -648,8 +650,8 @@ function PgnRow({ rep }) {
   };
   return html`<div class="row pgn-row">
     <span class="small muted">PGN</span>
-    <button class="btn small" disabled=${empty} onClick=${copy} title="Alle Züge mit Varianten und Kommentaren als PGN kopieren">${copied ? 'Kopiert ✓' : 'Kopieren'}</button>
-    <button class="btn small" disabled=${empty} onClick=${() => downloadPgn(rep)} title="Als PGN-Datei herunterladen">Herunterladen</button>
+    <button class="btn small" disabled=${several ? !chapter.children.length : empty} onClick=${copy} title=${several ? 'Dieses Kapitel mit Varianten und Kommentaren als PGN kopieren' : 'Alle Züge mit Varianten und Kommentaren als PGN kopieren'}>${copied ? 'Kopiert ✓' : 'Kopieren'}</button>
+    <button class="btn small" disabled=${empty} onClick=${() => downloadPgn(rep)} title=${several ? 'Alle Kapitel als PGN-Datei herunterladen' : 'Als PGN-Datei herunterladen'}>Herunterladen</button>
   </div>`;
 }
 

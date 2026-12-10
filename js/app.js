@@ -17,6 +17,7 @@ import { setBoardPrefs } from './ui/board.js';
 import { ComboEditor } from './ui/combo.js';
 import { comboProgress, resolveCombo } from './lib/combo.js';
 import { BoardSettings } from './ui/boardsettings.js';
+import './lib/theme.js';
 import { Gate } from './ui/gate.js';
 import { CONFIG } from './config.js';
 import { AccountDialog } from './ui/account.js';
@@ -947,7 +948,7 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
         <//>
       </nav>
       <div class="top-right">
-        <button class="acct gear" onClick=${() => setShowBoard(true)} title="Brett-Einstellungen: Farben, Größe, Zugeingabe" aria-label="Brett-Einstellungen">⚙ Brett</button>
+        <button class="acct gear" onClick=${() => setShowBoard(true)} title="Einstellungen: Hell oder dunkel, Brettfarben, Größe, Zugeingabe" aria-label="Einstellungen">⚙ <span class="gear-label">Einstellungen</span></button>
         ${cloudEnabled() &&
         html`<button class=${`acct ${account ? 'in' : ''}`} onClick=${() => setShowAccount(true)} title=${account ? 'Dein Konto' : 'Anmelden, um auf allen Geräten zu lernen'}>
           ${account ? html`<span class=${`dot ${syncStatus}`}></span> Konto` : 'Anmelden'}

@@ -1,9 +1,16 @@
-import { html } from 'preact';
+import { html, useState } from 'preact';
+
+import { getTheme, setTheme } from '../lib/theme.js';
 
 export const THEMES = [
   { id: 'modern', name: 'Modern Chess', light: '#EFEFEF', dark: '#7796AA' },
   { id: 'blue', name: 'Blau', light: '#E8EFF6', dark: '#7F9BBE' },
   { id: 'brown', name: 'Klassisch braun', light: '#F0D9B5', dark: '#B58863' },
+];
+const MODES = [
+  { id: 'light', name: 'Hell' },
+  { id: 'dark', name: 'Dunkel' },
+  { id: 'auto', name: 'Wie am Gerät' },
 ];
 export const SIZES = ['Klein', 'Mittel', 'Groß', 'Sehr groß', 'Fenster füllen'];
 
@@ -11,11 +18,23 @@ export const SIZES = ['Klein', 'Mittel', 'Groß', 'Sehr groß', 'Fenster füllen
 export function BoardSettings({ settings, setSettings, onClose }) {
   const theme = settings.boardTheme || 'modern';
   const size = settings.boardSize || 3;
+  const [mode, setMode] = useState(getTheme());
   return html`<div class="modal" onClick=${ev => ev.target === ev.currentTarget && onClose()}>
-    <div class="modal-box account" role="dialog" aria-label="Brett-Einstellungen">
+    <div class="modal-box account" role="dialog" aria-label="Einstellungen">
       <div class="row between top-align">
-        <h2 class="flat">Brett</h2>
+        <h2 class="flat">Einstellungen</h2>
         <button class="btn ghost small" onClick=${onClose}>Schließen</button>
+      </div>
+
+      <div class="stack tight">
+        <b>Darstellung</b>
+        <div class="theme-options">
+          ${MODES.map(m => html`<button class=${`theme-opt ${mode === m.id ? 'on' : ''}`} onClick=${() => { setTheme(m.id); setMode(m.id); }}>
+            <span class=${`swatch mode-${m.id}`}></span>
+            <span>${m.name}</span>
+          </button>`)}
+        </div>
+        <div class="muted small">Gilt für dieses Gerät. „Wie am Gerät“ folgt der Einstellung von Handy oder Computer.</div>
       </div>
 
       <div class="stack tight">

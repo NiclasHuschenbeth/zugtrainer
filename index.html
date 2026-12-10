@@ -13,6 +13,16 @@
   <link rel="stylesheet" href="vendor/chessground/chessground.brown.css">
   <link rel="stylesheet" href="vendor/chessground/chessground.cburnett.css">
   <link rel="stylesheet" href="css/style.css">
+  <script>
+    // Dunkle Darstellung sofort setzen, damit nichts hell aufblitzt (siehe js/lib/theme.js)
+    try {
+      var t = localStorage.getItem('zt-theme');
+      if (t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.dataset.theme = 'dark';
+        document.querySelector('meta[name=theme-color]').content = '#141A24';
+      }
+    } catch (e) {}
+  </script>
   <script type="importmap">
   {
     "imports": {

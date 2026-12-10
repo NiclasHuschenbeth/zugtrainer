@@ -823,3 +823,47 @@ div.start-opt { cursor: default; }
 .hidden-row { display: flex; align-items: center; gap: .6rem; padding: .45rem 0; border-top: 1px solid var(--line); min-height: 44px; }
 .hidden-row:first-child { border-top: 0; }
 .hidden-row .grow { flex: 1; }
+
+/* Darstellung: Vorschau-Flächen im Einstellungsdialog */
+.theme-opt .swatch.mode-light { background: linear-gradient(90deg, #FFFFFF 50%, #E8EFF6 50%); }
+.theme-opt .swatch.mode-dark { background: linear-gradient(90deg, #1D2533 50%, #141A24 50%); }
+.theme-opt .swatch.mode-auto { background: linear-gradient(90deg, #FFFFFF 50%, #141A24 50%); }
+@media (max-width: 520px) { .gear-label { display: none; } }
+
+/* Dunkle Darstellung (html[data-theme="dark"], gesetzt von js/lib/theme.js) */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141A24;
+  --panel: #1D2533;
+  --panel2: #252F40;
+  --line: #36435A;
+  --text: #E4E9F1;
+  --muted: #9EAABE;
+  --primary: #3A84D6;
+  --primary-h: #5596DE;
+  --accent-soft: #263650;
+  --ok: #4CC383;
+  --bad: #F07167;
+  --warn: #E5A84B;
+  --info: #6FA6E6;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 14px rgba(0, 0, 0, .25);
+}
+html[data-theme="dark"] a { color: #7DB0EA; }
+html[data-theme="dark"] .brand img { filter: brightness(0) invert(.92); }
+/* Schwarz und Weiß als Spielfarben bleiben echte Farben */
+html[data-theme="dark"] .pill.white,
+html[data-theme="dark"] .ev.w,
+html[data-theme="dark"] .wdlbar .w { background: #F4F6FA; color: #2F364B; }
+html[data-theme="dark"] .pill.black,
+html[data-theme="dark"] .ev.b,
+html[data-theme="dark"] .wdlbar .b { background: #0B0F16; color: #fff; border-color: #4A5568; }
+html[data-theme="dark"] .evalbar { background: #0B0F16; }
+html[data-theme="dark"] .evalbar span.w { color: #2F364B; }
+html[data-theme="dark"] .res.w { background: #1B3A2A; }
+html[data-theme="dark"] .res.l { background: #45231F; }
+html[data-theme="dark"] .day .bar > div { background: #4A6A90; }
+html[data-theme="dark"] .wdlbar .d, html[data-theme="dark"] .wdl-bar .d { background: #5E6B80; }
+html[data-theme="dark"] .tree .cmi { color: #8FB4E0; }
+html[data-theme="dark"] .tree .key-mark { color: #E5B84B; }
+html[data-theme="dark"] .modal { background: rgba(0, 0, 0, .6); }
+html[data-theme="dark"] .acct:not(.in):not(.gear) { color: #fff; }

@@ -867,3 +867,16 @@ html[data-theme="dark"] .tree .cmi { color: #8FB4E0; }
 html[data-theme="dark"] .tree .key-mark { color: #E5B84B; }
 html[data-theme="dark"] .modal { background: rgba(0, 0, 0, .6); }
 html[data-theme="dark"] .acct:not(.in):not(.gear) { color: #fff; }
+
+/* Feedback-Knopf unten rechts */
+.feedback-fab { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: inline-flex; align-items: center; gap: .35rem; padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-size: .9rem; cursor: pointer; box-shadow: 0 4px 14px rgba(47, 54, 75, .18); }
+.feedback-fab:hover { border-color: var(--primary); color: var(--primary); }
+.feedback-fab.slim { opacity: .75; }
+.feedback-fab.slim:hover { opacity: 1; }
+.modal-box textarea { font-family: inherit; font-size: .95rem; }
+main { padding-bottom: 64px; }
+@media (max-width: 700px) {
+  .feedback-fab { right: 10px; bottom: 10px; padding: 8px 11px; }
+  .feedback-fab .fab-label { display: none; }
+  .feedback-fab.slim { display: none; }
+}

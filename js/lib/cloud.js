@@ -102,6 +102,26 @@ export async function signOut() {
   await c.auth.signOut();
 }
 
+/** Feedback an die Edge Function "feedback" (speichert die Nachricht und leitet sie per Mail weiter). Nur mit Anmeldung. */
+export async function sendFeedback(payload) {
+  const c = await getClient();
+  const { data } = await c.auth.getSession();
+  const token = data && data.session && data.session.access_token;
+  if (!token) throw new Error('not-signed-in');
+  const res = await fetch(CONFIG.supabaseUrl + '/functions/v1/feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, apikey: CONFIG.supabaseKey },
+    body: JSON.stringify(payload),
+  });
+  if (res.status === 429) {
+    const err = new Error('too-many');
+    err.code = 'too-many';
+    throw err;
+  }
+  if (!res.ok) throw new Error('feedback ' + res.status);
+  return res.json();
+}
+
 const must = ({ data, error }) => {
   if (error) throw error;
   return data;

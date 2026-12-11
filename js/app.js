@@ -21,7 +21,8 @@ import './lib/theme.js';
 import { Gate } from './ui/gate.js';
 import { CONFIG } from './config.js';
 import { AccountDialog } from './ui/account.js';
-import { cloudEnabled, currentSession, deleteAccount, fetchCourses, fetchCourseVersions, maySignedIn, onAuthChange, sendLoginLink, signOut, supabaseRemote, verifyCode } from './lib/cloud.js';
+import { FeedbackDialog } from './ui/feedback.js';
+import { cloudEnabled, currentSession, deleteAccount, fetchCourses, fetchCourseVersions, maySignedIn, onAuthChange, sendFeedback, sendLoginLink, signOut, supabaseRemote, verifyCode } from './lib/cloud.js';
 import { parseRepertoirePgn } from './lib/repertoire.js';
 import { emptySync, isCourseId, runSync } from './lib/sync.js';
 
@@ -94,6 +95,7 @@ function App() {
   const [syncStatus, setSyncStatus] = useState('idle'); // idle | syncing | error | offline
   const [showAccount, setShowAccount] = useState(false);
   const [showBoard, setShowBoard] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
   const [loginNote, setLoginNote] = useState(null); // Rückmeldung nach der Anmeldung: loading | found | none | error
   const [entitled, setEntitled] = useState([]); // freigeschaltete Kurse [{ id, name, color, version }] (vom letzten Abgleich)
   // Zugangssperre (vorerst): nur mit mindestens einem freigeschalteten Kurs. 'unknown' bis zur ersten Prüfung nach der Anmeldung.
@@ -917,6 +919,12 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
 
   // Beim Lernen und in der Testpartie bleibt auf kleinen Bildschirmen nur eine schmale Kopfzeile (mehr Platz fürs Brett)
   const slim = ['train', 'scrim', 'edit', 'analyse'].includes(view.name);
+  /** Wo der Nutzer gerade ist (für die Feedback-Mail), z. B. "Lernen · Das Speed-Repertoire Weiß – Basis". */
+  const feedbackContext = () => {
+    const names = { home: 'Startseite', rep: 'Repertoire', train: 'Training', edit: 'Editor', analyse: 'Analyse', gaps: 'Lücken finden', games: 'Partien', compare: 'Vergleich', scrim: 'Testpartie', combo: 'Kombinieren' };
+    const r = view.repId && db.repertoires.find(x => x.id === view.repId);
+    return [names[view.name] || view.name, view.mode, r && r.name].filter(Boolean).join(' · ');
+  };
   const note =
     loginNote &&
     html`<div class=${`login-note ${loginNote.kind}`} role="status">
@@ -955,6 +963,12 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
         </button>`}
       </div>
     </header>
+    ${showFeedback &&
+    html`<${FeedbackDialog} account=${account} context=${feedbackContext()} onSend=${sendFeedback} onClose=${() => setShowFeedback(false)} />`}
+    ${account && !showFeedback &&
+    html`<button class=${`feedback-fab ${slim ? 'slim' : ''}`} onClick=${() => setShowFeedback(true)} title="Fehler, Wünsche, Ideen? Schreib uns." aria-label="Feedback geben">
+      <span aria-hidden="true">✉</span> <span class="fab-label">Feedback</span>
+    </button>`}
     ${showBoard && html`<${BoardSettings} settings=${db.settings} setSettings=${setSettings} onClose=${() => setShowBoard(false)} />`}
     ${choice && account && entitled.length > 0 &&
     html`<${CourseChoice}

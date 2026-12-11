@@ -15,4 +15,6 @@ create table if not exists public.feedback (
 );
 alter table public.feedback enable row level security;
 revoke all on public.feedback from anon, authenticated;
+-- Neue Tabellen bekommen hier nicht automatisch Rechte für den Service-Schlüssel (sonst Fehler "save" in der Funktion)
+grant select, insert, update on public.feedback to service_role;
 create index if not exists feedback_user_time on public.feedback (user_id, created_at desc);

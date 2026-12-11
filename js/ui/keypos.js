@@ -56,8 +56,9 @@ export function KeyTrainer({ rep, progress, settings, setSettings, onGrade, onEx
     if (!ok && !retry) setMissed(m => [...m, task]);
   };
 
-  // Erklärung: Lösungstext aus dem Kurs, sonst der Kommentar zum richtigen Zug
-  const explain = () => task.solution || task.correct.comment || '';
+  // Erklärung: Lösungstext aus dem Kurs, sonst der Kommentar zum richtigen Zug.
+  // Der Kommentar zur Stellung selbst kann den Zug verraten, deshalb erst nach der Antwort davor zeigen.
+  const explain = () => [task.text, task.solution || task.correct.comment].filter(Boolean).join(' ');
 
   const reveal = (ok, msg) => {
     const cg = cgRef.current;
@@ -182,7 +183,6 @@ export function KeyTrainer({ rep, progress, settings, setSettings, onGrade, onEx
           </div>`
         : html`<div class="status">
               ${state.phase === 'ask' && html`<div class="msg ask">Schlüsselstellung: Du bist am Zug (${rep.color === 'white' ? 'Weiß' : 'Schwarz'}). Was spielst du?</div>`}
-              ${state.phase === 'ask' && task.text && html`<p class="muted small">${task.text}</p>`}
               ${state.msg && html`<div class=${`msg ${state.msg.kind}`}>
                 <div><b>${state.msg.head}</b></div>
                 ${state.msg.text && html`<p>${state.msg.text}</p>`}

@@ -2,12 +2,14 @@ import { html, useEffect, useReducer, useRef, useState } from 'preact';
 import { de } from '../lib/repertoire.js';
 import { chessgroundDests } from 'chessops/compat.js';
 import { INITIAL_FEN, makeFen } from 'chessops/fen.js';
-import { makeSanAndPlay, parseSan } from 'chessops/san.js';
-import { parseSquare, parseUci } from 'chessops/util.js';
+import { makeSan, makeSanAndPlay, parseSan } from 'chessops/san.js';
+import { normalizeMove } from 'chessops/chess.js';
+import { makeUci, parseSquare, parseUci } from 'chessops/util.js';
 import { moveKeys, moveLabel, moveText, posFromFen, turnOf, whiteLabel } from '../lib/repertoire.js';
 import { downloadPgn, toPgn } from '../lib/pgnexport.js';
 import { StockfishEngine, formatScore } from '../lib/engine.js';
-import { PRESETS, SPEEDS, explore, masterGames, masterPgn, speedKey, startLogin } from '../lib/lichess.js';
+import { PRESETS, SPEEDS, explore, masterGamesList, masterPgn, speedKey, startLogin } from '../lib/lichess.js';
+import { GAMES_FROM, collectionGames, collectionPgn } from '../lib/collection.js';
 import { cdbMoves, cdbQueue, formatCloud } from '../lib/chessdb.js';
 import { lineText, scanCoverage } from '../lib/coverage.js';
 import { parsePgn, startingPosition } from 'chessops/pgn.js';
@@ -461,7 +463,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
           <${RefPanel} refs=${refs} refOff=${refOff} setRefOff=${v => setSettings({ refOff: v })} hits=${hits} fen=${fen} known=${known} lastText=${lastText} onPlay=${playSan} />
         </div>`}
         <div class="ed-pane" hidden=${infoTab !== 'games'}>
-          <${ModelGamesPanel} fen=${fen} token=${settings.lichessToken} orientation=${orient} active=${panelOpen && infoTab === 'games'} />
+          <${ModelGamesPanel} fen=${fen} token=${settings.lichessToken} orientation=${orient} active=${panelOpen && infoTab === 'games'} settings=${settings} setSettings=${setSettings} onPlayLine=${playLine} />
         </div>
       </div>
     </div>
@@ -1192,58 +1194,122 @@ export function CoveragePanel({ rep, settings, setSettings, onJump }) {
 }
 
 const RESULT = { white: '1-0', black: '0-1' };
+const MIN_ELO = [2200, 2400, 2600];
+const fmtDate = g => (g.date ? `${g.date.slice(6, 8)}.${g.date.slice(4, 6)}.${g.date.slice(0, 4)}` : g.month ? `${g.month.slice(5, 7)}/${g.month.slice(0, 4)}` : String(g.year || ''));
+const sortDate = g => (g.date ? +g.date : g.month ? +g.month.replace('-', '') * 100 : (g.year || 0) * 10000);
+const avgElo = g => ((g.white.rating || 0) + (g.black.rating || 0)) / 2;
 
-/** Meisterpartien mit der aktuellen Stellung, zum Durchspielen. */
-function ModelGamesPanel({ fen, token, orientation, active }) {
-  const open = active;
-  const [state, setState] = useState({ fen: null, games: null, error: '' });
+/**
+ * Partien von Spitzenspielern mit der aktuellen Stellung: bis 2025 aus der Lichess-Meisterdatenbank (Auswahl der
+ * stärksten), ab 2026 aus der eigenen Sammlung der Lichess-Übertragungen (lib/collection.js). Sortierbar nach Datum
+ * und Elo; eine Partie lässt sich durchspielen und ab hier in die Notation übernehmen.
+ */
+function ModelGamesPanel({ fen, token, orientation, active, settings, setSettings, onPlayLine }) {
+  const [state, setState] = useState({ fen: null, games: null, total: 0, error: '', partial: '' });
   const [view, setView] = useState(null); // { pgn, game }
   const [busy, setBusy] = useState(null);
+  const sort = settings.gamesSort === 'elo' ? 'elo' : 'date';
+  const minElo = MIN_ELO.includes(settings.gamesMinElo) ? settings.gamesMinElo : 2200;
+  const slowOnly = !!settings.gamesSlow;
 
   useEffect(() => {
-    if (!open || !token) return;
+    if (!active) return;
     let live = true;
-    const t = setTimeout(() => {
-      masterGames(fen, token)
-        .then(games => live && setState({ fen, games, error: '' }))
-        .catch(err => live && setState({ fen, games: null, error: err instanceof TypeError ? LICHESS_DOWN : err.message }));
+    const t = setTimeout(async () => {
+      const [mine, masters] = await Promise.allSettled([
+        collectionGames(fen),
+        token ? masterGamesList(fen, token, GAMES_FROM - 1) : Promise.resolve([]),
+      ]);
+      if (!live) return;
+      const games = [];
+      let total = 0;
+      if (mine.status === 'fulfilled') {
+        games.push(...mine.value.games);
+        total = mine.value.total;
+      }
+      if (masters.status === 'fulfilled') {
+        const pos = posFromFen(fen);
+        for (const g of masters.value) {
+          const move = g.uci ? parseUci(g.uci) : null;
+          let san = '';
+          if (move && pos.isLegal(move)) san = makeSan(pos, normalizeMove(pos, move)); // Rochade kommt als e1g1
+          games.push({ ...g, src: 'm', san, speed: '' });
+        }
+      }
+      const fail = [mine, masters].filter(r => r.status === 'rejected');
+      setState({
+        fen,
+        games,
+        total,
+        error: fail.length === 2 ? 'Die Partien konnten gerade nicht geladen werden. Bist du online?' : '',
+        partial: fail.length === 1 ? (mine.status === 'rejected' ? 'Partien ab 2026 konnten gerade nicht geladen werden.' : 'Meisterpartien bis 2025 (Lichess) konnten gerade nicht geladen werden.') : '',
+      });
     }, 350);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [fen, open, token]);
+  }, [fen, active, token]);
 
   const show = async g => {
     setBusy(g.id);
     try {
-      setView({ pgn: await masterPgn(g.id, token), game: g });
+      setView({ pgn: g.src === 'bc' ? await collectionPgn(g) : await masterPgn(g.id, token), game: g });
     } catch (err) {
-      setState(s => ({ ...s, error: 'Die Partie konnte nicht geladen werden.' }));
+      setState(s => ({ ...s, partial: 'Die Partie konnte nicht geladen werden.' }));
     }
     setBusy(null);
   };
 
   const cur = state.fen === fen ? state : null;
-  return html`<div class="card">
+  const list = cur && cur.games
+    ? cur.games
+        .filter(g => avgElo(g) >= minElo && (!slowOnly || (g.speed !== 'Blitz' && g.speed !== 'Schnellschach')))
+        .sort((a, b) => (sort === 'elo' ? avgElo(b) - avgElo(a) || sortDate(b) - sortDate(a) : sortDate(b) - sortDate(a) || avgElo(b) - avgElo(a)))
+    : [];
+  const head = (k, label, title) => html`<th class=${`sortable ${sort === k ? 'on' : ''}`} title=${title} onClick=${() => setSettings({ gamesSort: k })}>${label}${sort === k ? ' ▾' : ''}</th>`;
+  return html`<div class="card stack tight games-panel">
     <div class="row between">
-      <h3 class="flat">Musterpartien <span class="muted small">Meisterpartien mit dieser Stellung</span></h3>
+      <h3 class="flat">Partien <span class="muted small">Spitzenspieler mit dieser Stellung</span></h3>
+      <span class="row">
+        <select class="auto small" value=${minElo} onChange=${e => setSettings({ gamesMinElo: +e.target.value })} title="Elo-Schnitt beider Spieler mindestens">
+          ${MIN_ELO.map(v => html`<option value=${v}>ab ${v}</option>`)}
+        </select>
+        <label class="check small" title="Schnellschach- und Blitzpartien ausblenden"><input type="checkbox" checked=${slowOnly} onChange=${e => setSettings({ gamesSlow: e.target.checked })} /> nur klassisch</label>
+      </span>
     </div>
-    ${open && (!token
-      ? html`<div class="muted small">Dafür ist die Lichess-Anmeldung nötig (siehe Reiter „Datenbank“).</div>`
-      : html`
-        ${cur && cur.error && html`<div class="msg bad">${cur.error}</div>`}
-        ${!cur && html`<span class="muted small">lädt …</span>`}
-        ${cur && cur.games && (cur.games.length
-          ? html`<div class="list cover">
-              ${cur.games.map(g => html`<button class="item" disabled=${busy === g.id} onClick=${() => show(g)}>
-                <span class="grow small"><b>${g.white.name}</b> <span class="muted">${g.white.rating}</span> – <b>${g.black.name}</b> <span class="muted">${g.black.rating}</span></span>
-                <span class="small muted">${RESULT[g.winner] || '½-½'} · ${g.year}</span>
-              </button>`)}
-            </div>`
-          : html`<div class="muted small">Keine Meisterpartien mit dieser Stellung.</div>`)}
-      `)}
-    ${view && html`<${GameViewer} pgn=${view.pgn} game=${view.game} fen=${fen} orientation=${orientation} onClose=${() => setView(null)} />`}
+    ${active && html`
+      ${cur && cur.error && html`<div class="msg bad small">${cur.error}</div>`}
+      ${cur && cur.partial && html`<div class="muted small">${cur.partial}</div>`}
+      ${!cur && html`<span class="muted small">lädt …</span>`}
+      ${cur && cur.games && (list.length
+        ? html`<div class="games-scroll"><table class="table games-table">
+            <thead><tr>
+              <th>Weiß</th><th>Schwarz</th><th>Erg.</th><th>Zug</th>
+              ${head('date', 'Datum', 'Nach Datum sortieren (neueste zuerst)')}
+              ${head('elo', 'Elo ⌀', 'Nach Elo-Schnitt sortieren')}
+            </tr></thead>
+            <tbody>
+              ${list.map(g => html`<tr class=${busy === g.id ? 'busy' : ''} onClick=${() => show(g)} title=${[g.event, g.speed].filter(Boolean).join(' · ') || 'Partie ansehen'}>
+                <td class="pl" title=${g.white.name}><b>${g.white.name}</b> <span class="muted">${g.white.rating}</span></td>
+                <td class="pl" title=${g.black.name}><b>${g.black.name}</b> <span class="muted">${g.black.rating}</span></td>
+                <td class="nowrap">${RESULT[g.winner] || '½-½'}</td>
+                <td class="nowrap">${g.san ? moveText(fen, g.san) : html`<span class="muted">Ende</span>`}</td>
+                <td class="nowrap muted">${fmtDate(g)}</td>
+                <td class="right muted">${Math.round(avgElo(g))}</td>
+              </tr>`)}
+            </tbody>
+          </table></div>`
+        : html`<div class="muted small">Keine Partien mit dieser Stellung${minElo > 2200 || slowOnly ? ' (Filter beachten)' : ''}.</div>`)}
+      <p class="muted small">
+        ${cur && cur.total > 0 ? `Seit ${GAMES_FROM}: ${cur.total.toLocaleString('de-DE')} Partie${cur.total === 1 ? '' : 'n'} (Elo-Schnitt ab 2200)${cur.games.filter(g => g.src === 'bc').length < cur.total ? ', gezeigt werden die stärksten und neuesten' : ''}. ` : ''}
+        Bis ${GAMES_FROM - 1}: Auswahl der stärksten Meisterpartien von Lichess.
+        Partien ab ${GAMES_FROM}: Lichess-Übertragungen, Lizenz CC BY-SA 4.0.
+      </p>
+      ${!token && html`<p class="muted small">Für die Meisterpartien bis ${GAMES_FROM - 1} ist die Lichess-Anmeldung nötig (siehe Reiter „Datenbank“).</p>`}
+    `}
+    ${view && html`<${GameViewer} pgn=${view.pgn} game=${view.game} fen=${fen} orientation=${orientation} onClose=${() => setView(null)}
+      onTake=${ucis => { setView(null); onPlayLine(ucis); }} />`}
   </div>`;
 }
 
@@ -1257,17 +1323,21 @@ function mainline(pgn) {
     if (!move) break;
     const label = moveLabel(makeFen(pos.toSetup()));
     const last = moveKeys(pos, move);
+    const uci = makeUci(move);
     const san = makeSanAndPlay(pos, move);
-    plies.push({ san, label, last, fen: makeFen(pos.toSetup()) });
+    plies.push({ san, label, last, uci, fen: makeFen(pos.toSetup()) });
   }
   return plies;
 }
 
-function GameViewer({ pgn, game, fen, orientation, onClose }) {
+function GameViewer({ pgn, game, fen, orientation, onClose, onTake }) {
   const plies = useRef(null);
   if (!plies.current) plies.current = mainline(pgn);
   const list = plies.current;
-  const [i, setI] = useState(() => Math.max(0, list.findIndex(p => epdOf(p.fen) === epdOf(fen))));
+  const found = useRef(list.findIndex(p => epdOf(p.fen) === epdOf(fen))).current; // -1: Stellung kommt in der Partie nicht vor
+  const start = Math.max(0, found);
+  const [i, setI] = useState(start);
+  const [copied, setCopied] = useState(false);
   const at = useRef(i);
   at.current = i;
   const box = useRef(null);
@@ -1290,12 +1360,23 @@ function GameViewer({ pgn, game, fen, orientation, onClose }) {
     if (el) el.scrollIntoView({ block: 'nearest' });
   }, [i]);
 
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(pgn);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Kopieren nicht erlaubt
+    }
+  };
+  const take = () => onTake(list.slice(start + 1, i + 1).map(p => p.uci));
+
   const p = list[i] || { fen };
   return html`<div class="modal" onClick=${e => e.target === e.currentTarget && onClose()}>
     <div class="modal-box">
       <div class="row between">
         <div><b>${game.white.name}</b> <span class="muted">${game.white.rating}</span> – <b>${game.black.name}</b> <span class="muted">${game.black.rating}</span>
-          <span class="muted small"> · ${RESULT[game.winner] || '½-½'} · ${game.year}</span></div>
+          <span class="muted small"> · ${RESULT[game.winner] || '½-½'} · ${fmtDate(game)}${game.event ? ' · ' + game.event : ''}</span></div>
         <button class="btn ghost small" onClick=${onClose}>Schließen</button>
       </div>
       <div class="viewer">
@@ -1308,9 +1389,14 @@ function GameViewer({ pgn, game, fen, orientation, onClose }) {
             <button class="btn small" onClick=${() => setI(list.length - 1)}>⏭</button>
             <span class="muted small">← → blättern · Esc schließt</span>
           </div>
+          <div class="row">
+            ${onTake && found >= 0 && html`<button class="btn small primary" disabled=${i <= start} onClick=${take}
+              title=${i <= start ? 'Erst in der Partie vorblättern, dann bis zu diesem Zug übernehmen' : 'Die Züge ab deiner Stellung bis hierhin als Variante in die Notation übernehmen'}>Bis hier in die Notation</button>`}
+            <button class="btn small" onClick=${copy} title="Ganze Partie als PGN kopieren">${copied ? 'Kopiert ✓' : 'PGN kopieren'}</button>
+          </div>
         </div>
         <div class="tree" ref=${box}>
-          ${list.slice(1).map((m, k) => html`<span class=${`mv ${k + 1 === i ? 'cur' : ''}`} onClick=${() => setI(k + 1)}>
+          ${list.slice(1).map((m, k) => html`<span class=${`mv ${k + 1 === i ? 'cur' : ''} ${k + 1 === start ? 'here' : ''}`} onClick=${() => setI(k + 1)}>
             ${(whiteLabel(m.label) || k === 0) && html`<span class="no">${m.label}</span>`}${de(m.san)}
           </span>`)}
         </div>

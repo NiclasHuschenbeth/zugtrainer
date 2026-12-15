@@ -6,7 +6,7 @@ root = sys.argv[1]
 # Dateiliste für den Offline-Speicher
 files = []
 for base, dirs, names in os.walk(root):
-    dirs[:] = [d for d in dirs if not d.startswith('.') and d != 'tools']
+    dirs[:] = [d for d in dirs if not d.startswith('.') and d not in ('tools', 'data')]  # data/: Partien-Sammlung, nur zum lokalen Testen
     for n in names:
         rel = os.path.relpath(os.path.join(base, n), root).replace('\\', '/')
         if rel in ('sw.js', '_headers', 'README.md', 'UEBERSICHT.md') or rel.endswith(('LICENSE', 'LICENSE.txt', 'Copying.txt', 'LICENSE-htm', 'LICENSE-preact')):

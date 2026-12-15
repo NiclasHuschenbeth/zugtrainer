@@ -120,6 +120,26 @@ export async function masterGames(fen, token) {
   return games;
 }
 
+/**
+ * Meisterpartien bis zum Jahr `until` für die Partienliste: die bekanntesten insgesamt und die stärksten der letzten
+ * Jahre (Lichess liefert je Abfrage höchstens 15). -> [{ id, uci, winner, white, black, year, month }]
+ */
+export async function masterGamesList(fen, token, until, years = 4) {
+  const key = `list|${until}|${fen}`;
+  if (gamesCache.has(key)) return gamesCache.get(key);
+  const ask = async (since, to) => {
+    const q = new URLSearchParams({ fen, moves: '0', topGames: '15', until: String(to) });
+    if (since) q.set('since', String(since));
+    return (await (await explorerGet(`masters?${q}`, token)).json()).topGames || [];
+  };
+  const out = new Map();
+  for (const g of await ask(null, until)) out.set(g.id, g);
+  for (let y = until; y > until - years; y--) for (const g of await ask(y, y)) out.set(g.id, g);
+  const list = [...out.values()];
+  gamesCache.set(key, list);
+  return list;
+}
+
 /** PGN einer Meisterpartie. */
 export async function masterPgn(id, token) {
   return (await explorerGet(`masters/pgn/${encodeURIComponent(id)}`, token)).text();

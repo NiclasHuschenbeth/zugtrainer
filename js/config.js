@@ -16,5 +16,7 @@ export const CONFIG = {
   emailCode: true,
   // Bot-Schutz (Cloudflare Turnstile) vor dem Versand von Anmelde-Mails. Der Site-Key ist öffentlich.
   // Leer lassen, solange der Schutz in Supabase nicht aktiviert ist.
+  // Partien ab 2026 für den Reiter „Partien“ (eigenes Projekt zugtrainer-partien, monatlich aktualisiert)
+  gamesUrl: 'https://niclashuschenbeth.github.io/zugtrainer-partien',
   turnstileSiteKey: '0x4AAAAAAF-cSftCT9xIHApm',
 };

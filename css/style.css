@@ -885,3 +885,14 @@ main { padding-bottom: 64px; }
   .feedback-fab .fab-label { display: none; }
   .feedback-fab.slim { display: none; }
 }
+
+/* Partienliste im Analysebrett (Reiter „Partien“) */
+.games-scroll { max-height: 26rem; overflow: auto; }
+.games-table td, .games-table th { padding: .3rem .45rem; font-size: .88rem; white-space: nowrap; }
+.games-table td.pl { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
+.games-table tbody tr { cursor: pointer; }
+.games-table tbody tr:hover { background: var(--panel2); }
+.games-table tbody tr.busy { opacity: .6; }
+.games-table th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.games-table th.sortable.on { color: var(--primary); }
+.tree .mv.here { outline: 1px dashed var(--primary); }

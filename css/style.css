@@ -155,6 +155,7 @@ h3.flat { font-weight: 700; }
 .goal-opt small { color: var(--muted); }
 .install { border-left: 6px solid var(--accent); }
 .install p { margin: .3rem 0; }
+.tour { border-left: 6px solid var(--accent); }
 .share-icon { vertical-align: -3px; color: var(--primary); }
 .chapters { display: flex; flex-direction: column; }
 .chapter { display: flex; align-items: center; gap: 1rem; padding: .7rem 0; border-top: 1px solid var(--line); }
@@ -549,6 +550,10 @@ html[data-board="brown"] { --coord-light-sq: #B58863; --coord-dark-sq: #F0D9B5; 
 .dual input[type=range]::-moz-range-thumb { pointer-events: auto; width: 14px; height: 14px; border-radius: 50%; background: var(--primary); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--primary); cursor: pointer; }
 .chapter-range { padding: .4rem 0 .9rem; border-top: 1px dashed var(--line); }
 .chapter-range .row { margin-bottom: .2rem; }
+.chapter-reset { margin-top: .5rem; }
+.tour-list { margin: .4rem 0 .6rem; padding-left: 1.3rem; display: grid; gap: .45rem; }
+.tour-list li { line-height: 1.45; }
+.link.danger-link { color: var(--bad, #c0392b); }
 .range-badge { display: inline-block; margin-left: .4rem; padding: 0 .45rem; border-radius: 999px; background: var(--accent-soft, #E8EFF6); color: var(--primary); font-size: .72rem; font-weight: 700; }
 
 /* Repertoire-Empfehlung */

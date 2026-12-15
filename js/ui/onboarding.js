@@ -67,6 +67,27 @@ export function Onboarding({ step, rep, train, goal, setGoal, finish, account, o
   </div>`;
 }
 
+/**
+ * Kurze Einführung auf der Startseite, einmal pro Konto (settings.tour). Wer sich mit einem Kurs anmeldet,
+ * überspringt die Schritte oben (der Abgleich lädt die Kurse sofort), deshalb steht das Wichtigste hier.
+ */
+export function TourCard({ dismiss, account }) {
+  return html`<div class="card tour">
+    <div class="row between top-align">
+      <h3 class="flat">So funktioniert der Trainer</h3>
+      <button class="link small" onClick=${dismiss} aria-label="Einführung schließen">Schließen</button>
+    </div>
+    <ol class="tour-list">
+      <li><b>Neue Züge lernen:</b> Öffne ein Repertoire und tippe auf „Neue Züge lernen“. Jeder neue Zug wird dir erst vorgespielt, danach spielst du ihn selbst.</li>
+      <li><b>Wiederholen:</b> Der Trainer merkt sich, was du kannst, und fragt es wieder ab, kurz bevor du es vergisst. Am besten schaust du jeden Tag ein paar Minuten rein.</li>
+      <li><b>Erklärungen:</b> Bei jeder Erklärung hält der Trainer an, bis du „Weiter“ drückst. Unter „⚙ Ablauf“ kannst du das ändern. Mit „← Zurück“ liest du frühere Züge und Erklärungen noch einmal nach.</li>
+      <li><b>Schlüsselstellungen:</b> Die wichtigsten Stellungen eines Kurses übst du gezielt, im Repertoire unter „Schlüsselstellungen“.</li>
+    </ol>
+    ${account && html`<p class="muted small">Fragen oder Ideen? Schreib uns über den Knopf „Feedback“ unten rechts.</p>`}
+    <div class="row"><button class="btn primary" onClick=${dismiss}>Verstanden</button></div>
+  </div>`;
+}
+
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 

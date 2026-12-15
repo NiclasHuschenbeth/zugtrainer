@@ -4,7 +4,7 @@ import { derived, parseRepertoirePgn } from '../lib/repertoire.js';
 import { chapterScope, dayKey, freshCount, hasPriority, keyScopeOf, keyStats, lastDays, lessonsOf, repStats, scopeChapters, scopeOf, streakOf } from '../lib/srs.js';
 import { SAMPLE_COLOR, SAMPLE_NAME, SAMPLE_PGN } from '../lib/sample.js';
 import { Menu, MenuDivider, MenuItem } from './menu.js';
-import { InstallHint, Onboarding } from './onboarding.js';
+import { InstallHint, Onboarding, TourCard } from './onboarding.js';
 import { RangeSlider, rangeLabel } from './rangeslider.js';
 import { HomeReco } from './reco.js';
 import { CONFIG } from '../config.js';
@@ -71,8 +71,9 @@ export function RepertoiresView({ db, setGoal, setSettings, addRepertoire, newRe
       ${step === 1 && uploadOpen && html`<${Upload} addRepertoire=${addRepertoire} newRepertoire=${newRepertoire} noSample=${true} token=${db.settings.lichessToken} />`}
     </div>`;
   }
-  const showInstall = (db.settings.lessons || 0) >= 1 && !db.settings.installHint;
   const none = db.repertoires.length === 0;
+  const showTour = !none && !db.settings.tour;
+  const showInstall = !showTour && (db.settings.lessons || 0) >= 1 && !db.settings.installHint;
   const pick = (id, on) => {
     const n = new Set(picked);
     on ? n.add(id) : n.delete(id);
@@ -123,6 +124,7 @@ export function RepertoiresView({ db, setGoal, setSettings, addRepertoire, newRe
     </section>`;
 
   return html`<div class="stack">
+    ${showTour && html`<${TourCard} account=${account} dismiss=${() => setSettings({ tour: 1 })} />`}
     ${showInstall && html`<${InstallHint} dismiss=${() => setSettings({ installHint: 'dismissed' })} />`}
     ${!none && html`<${TodayStrip} db=${db} setGoal=${setGoal} train=${train} onAdd=${() => setUploadOpen(!uploadOpen)} />`}
     ${(uploadOpen || none) && html`<${Upload} addRepertoire=${addRepertoire} newRepertoire=${newRepertoire} onCombine=${onCombine} onClose=${none ? null : () => setUploadOpen(false)} token=${db.settings.lichessToken} />`}
@@ -302,7 +304,7 @@ export function RepertoireView(props) {
   </div>`;
 }
 
-function OpenRepertoireView({ db, rep, train, setSettings, attachKeySolutions, edit, editAt, scrim, compare, remove, hide, unhide, back, isCourse }) {
+function OpenRepertoireView({ db, rep, train, setSettings, attachKeySolutions, edit, editAt, scrim, compare, remove, hide, unhide, back, isCourse, resetProgress }) {
   const scope = scopeOf(db.settings, rep);
   const lessons = lessonsOf(rep);
   const prio = hasPriority(rep);
@@ -379,6 +381,9 @@ function OpenRepertoireView({ db, rep, train, setSettings, attachKeySolutions, e
           <${MenuItem} title="Testpartie" hint="Dein Repertoire gegen echte Gegnerzüge spielen" onClick=${() => scrim(rep.id)} />
           ${rep.chapters.length > 0 && html`<${MenuItem} title="Als PGN herunterladen" hint="Alle Kapitel mit Varianten, Kommentaren und Pfeilen in einer Datei" onClick=${() => downloadPgn(rep)} />`}
           <${MenuDivider} />
+          ${!rep.combo && resetProgress && html`<${MenuItem} title="Lernfortschritt zurücksetzen" hint="Alle Züge und Schlüsselstellungen wieder auf neu, auf allen Geräten" onClick=${() => confirm(`Den Lernfortschritt für „${rep.name}“ ganz auf null setzen? Alle Züge und Schlüsselstellungen gelten dann wieder als neu, auch auf deinen anderen Geräten. Das lässt sich nicht rückgängig machen.
+
+Einzelne Kapitel kannst du unten beim Kapitel über ⚙ zurücksetzen.`) && resetProgress(null)} />`}
           ${!isCourse && (rep.hidden
             ? html`<${MenuItem} title="Wieder auf der Startseite zeigen" hint="Holt das Repertoire zurück in die Liste" onClick=${unhide} />`
             : html`<${MenuItem} title="Ausblenden" hint="Aus der Startliste nehmen; Inhalt und Lernstand bleiben, zurückholen jederzeit" onClick=${hide} />`)}
@@ -456,12 +461,15 @@ Nur aus der Startliste nehmen geht mit „Ausblenden“.`) && remove()} />`}
           </div>
           <button class="btn small" disabled=${c.learned >= c.total} onClick=${() => train(rep.id, 'learn', c.i)}>Lernen</button>
           ${rep.videos && rep.videos[c.name] && html`<a class="btn ghost small" href=${rep.videos[c.name]} target="_blank" rel="noopener" title="Video zum Kapitel im Kurs ansehen">▶ Video</a>`}
-          <button class="btn ghost small" onClick=${() => setOpenRange(openRange === c.i ? null : c.i)} title="Zugbereich nur für dieses Kapitel festlegen" aria-label="Zugbereich für dieses Kapitel">⚙</button>
+          <button class="btn ghost small" onClick=${() => setOpenRange(openRange === c.i ? null : c.i)} title="Zugbereich und Lernfortschritt nur für dieses Kapitel" aria-label="Einstellungen für dieses Kapitel">⚙</button>
         </div>
         ${openRange === c.i && html`<div class="chapter-range">
           <div class="row between"><span class="small muted">Zugbereich nur für dieses Kapitel</span><b class="depth-val">${ranges[c.i] ? rangeLabel(ranges[c.i].from, ranges[c.i].to) : `wie oben (${rangeLabel(from, depth)})`}</b></div>
           <${RangeSlider} from=${ranges[c.i] ? ranges[c.i].from : from} to=${ranges[c.i] ? ranges[c.i].to : depth} onChange=${(f, t) => setRange(c.i, f, t)} />
           ${ranges[c.i] && html`<button class="link small" onClick=${() => clearRange(c.i)}>Zurücksetzen auf den allgemeinen Bereich</button>`}
+          ${!rep.combo && resetProgress && c.learned > 0 && html`<div class="chapter-reset">
+            <button class="link small danger-link" onClick=${() => confirm(`Lernfortschritt für das Kapitel „${c.name}“ auf null setzen? Die Züge und Schlüsselstellungen dieses Kapitels gelten dann wieder als neu, auch auf deinen anderen Geräten.`) && resetProgress(c.i)}>Lernfortschritt dieses Kapitels zurücksetzen</button>
+          </div>`}
         </div>`}`)}`;
         })}
       </div>

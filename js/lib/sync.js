@@ -8,8 +8,10 @@
 //                    seit dem letzten Abgleich geändert, bleibt der ältere Stand als Kopie erhalten.
 //   Gelöschtes:      wird als gelöscht markiert (sonst käme es vom anderen Gerät zurück).
 //   Kurse:           der Kursinhalt bleibt auf dem Gerät, nur der Lernfortschritt wird abgeglichen.
+//   Zurückgesetzt:   settings.resets merkt sich, wann ein Repertoire oder Kapitel auf null gesetzt wurde;
+//                    ältere Karten werden dann verworfen (auch die vom Server und von anderen Geräten).
 
-export const SYNC_SETTINGS = ['teach', 'sound', 'explorer', 'coverMin', 'opponent', 'cloud', 'varArrows', 'engine', 'onboarded', 'depth', 'from', 'ranges', 'alts', 'drillFollow', 'scopes', 'keyScopes', 'keySize', 'keyShuffle', 'keyAuto', 'engineLines', 'boardTheme', 'boardSize', 'showDests', 'anim', 'tempo', 'explain', 'gapsRep', 'compare', 'dbSpeeds', 'edPanel', 'scrimStay', 'moveInput', 'coords', 'coursesRemoved', 'maiaElo', 'refOff', 'oppDb', 'coursesChosen', 'coursesKnown', 'coverDb', 'boardPx'];
+export const SYNC_SETTINGS = ['teach', 'sound', 'explorer', 'coverMin', 'opponent', 'cloud', 'varArrows', 'engine', 'onboarded', 'depth', 'from', 'ranges', 'alts', 'drillFollow', 'scopes', 'keyScopes', 'keySize', 'keyShuffle', 'keyAuto', 'engineLines', 'boardTheme', 'boardSize', 'showDests', 'anim', 'tempo', 'explain', 'gapsRep', 'compare', 'dbSpeeds', 'edPanel', 'scrimStay', 'moveInput', 'coords', 'coursesRemoved', 'maiaElo', 'refOff', 'oppDb', 'coursesChosen', 'coursesKnown', 'coverDb', 'boardPx', 'resets', 'tour'];
 const DAY = 86400000;
 const BATCH = 500;
 
@@ -19,6 +21,41 @@ export const repTime = r => r.updatedAt || r.createdAt || 1;
 // (preloadCourses in app.js). Abgeglichen wird nur ihr Lernfortschritt (Karten).
 export const isCourseId = id => String(id).startsWith('course-');
 const cardTime = c => (c && c.at) || 1;
+
+/** Zurücksetzungen zweier Stände vereinen: je Repertoire und Kapitel gilt der spätere Zeitpunkt. */
+export function mergeResets(a = {}, b = {}) {
+  const out = {};
+  for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const x = a[id] || {};
+    const y = b[id] || {};
+    const ch = { ...(x.ch || {}) };
+    for (const [n, t] of Object.entries(y.ch || {})) if (!(ch[n] >= t)) ch[n] = t;
+    const all = Math.max(x.all || 0, y.all || 0);
+    out[id] = { ...(all ? { all } : {}), ...(Object.keys(ch).length ? { ch } : {}) };
+  }
+  return out;
+}
+
+/**
+ * Prüffunktion: Liegt diese Karte vor einer Zurücksetzung? keysOf(repId, kapitelName) liefert die Stellungen
+ * des Kapitels (oder null, wenn es das Kapitel nicht mehr gibt).
+ */
+export function staleCheck(resets = {}, keysOf = () => null) {
+  const cache = new Map();
+  return (repId, key, at) => {
+    const r = resets[repId];
+    if (!r) return false;
+    if (r.all && at <= r.all) return true;
+    for (const [name, ts] of Object.entries(r.ch || {})) {
+      if (at > ts) continue;
+      const ck = repId + '|' + name;
+      if (!cache.has(ck)) cache.set(ck, keysOf(repId, name));
+      const keys = cache.get(ck);
+      if (keys && keys.has(key)) return true;
+    }
+    return false;
+  };
+}
 
 const pickSettings = s => {
   const out = {};
@@ -47,7 +84,7 @@ export function planDownloads(cur, meta) {
  * snap = { profile, meta: [{id, updated_at, deleted}], data: { [id]: repertoireObjekt }, cards: [...] }
  * -> { patch, push } ; patch = geänderte Felder von cur, push = was zum Server hochgeladen werden muss.
  */
-export function merge(cur, snap, now, newId = () => crypto.randomUUID()) {
+export function merge(cur, snap, now, newId = () => crypto.randomUUID(), keysOf = () => null) {
   const tomb = { ...(cur.sync.tombstones || {}) };
   let reps = [...cur.repertoires];
   let progress = { ...cur.progress };
@@ -102,6 +139,11 @@ export function merge(cur, snap, now, newId = () => crypto.randomUUID()) {
   }
   for (const id of Object.keys(tomb)) if (!metaById.has(id) || isCourseId(id)) delete tomb[id];
 
+  // Zurückgesetzter Lernfortschritt: Stand beider Seiten vereinen, ältere Karten verwerfen
+  const rp0 = snap.profile;
+  const resets = mergeResets(cur.settings.resets, ((rp0 && rp0.settings) || {}).resets);
+  const stale = staleCheck(resets, keysOf);
+
   // Lernfortschritt: je Karte die zuletzt abgefragte Version
   const known = new Set(reps.map(r => r.id));
   const remoteSeen = new Set();
@@ -109,7 +151,7 @@ export function merge(cur, snap, now, newId = () => crypto.randomUUID()) {
   for (const c of snap.cards) {
     remoteSeen.add(`${c.rep_id}|${c.key}|${c.at}`);
     if (c.at > maxAt) maxAt = c.at;
-    if (!known.has(c.rep_id)) continue;
+    if (!known.has(c.rep_id) || stale(c.rep_id, c.key, c.at)) continue;
     const mine = (progress[c.rep_id] || {})[c.key];
     if (!mine || cardTime(mine) < c.at) {
       progress[c.rep_id] = { ...(progress[c.rep_id] || {}), [c.key]: { level: c.level, due: c.due, lapses: c.lapses, at: c.at } };
@@ -119,6 +161,12 @@ export function merge(cur, snap, now, newId = () => crypto.randomUUID()) {
     if (!known.has(repId)) continue;
     for (const [key, c] of Object.entries(cards)) {
       const at = cardTime(c);
+      if (stale(repId, key, at)) {
+        const rest = { ...progress[repId] };
+        delete rest[key];
+        progress[repId] = rest;
+        continue;
+      }
       if (!force.has(repId) && at < (cur.sync.cardsPushed || 0)) continue;
       if (remoteSeen.has(`${repId}|${key}|${at}`)) continue;
       push.cards.push({ rep_id: repId, key, level: c.level, due: c.due, lapses: c.lapses || 0, at });
@@ -145,6 +193,7 @@ export function merge(cur, snap, now, newId = () => crypto.randomUUID()) {
     for (const k of SYNC_SETTINGS) if (rs[k] !== undefined) take[k] = rs[k];
     settings = { ...cur.settings, ...take, updatedAt: rs.updatedAt };
   }
+  if (Object.keys(resets).length) settings = { ...settings, resets };
   const wantProfile = {
     activity: { goal: activity.goal, days: activity.days, updatedAt: activity.updatedAt || 0 },
     settings: pickSettings(settings),
@@ -160,7 +209,7 @@ export function merge(cur, snap, now, newId = () => crypto.randomUUID()) {
 }
 
 /** Ein kompletter Abgleich. `update(fn)` wendet fn(aktuellerStand) => Patch an und gibt nichts zurück. */
-export async function runSync({ getDb, update, remote, userId, now = Date.now() }) {
+export async function runSync({ getDb, update, remote, userId, now = Date.now(), keysOf }) {
   const start = now;
   const first = getDb();
   if (first.sync.userId && first.sync.userId !== userId) throw new Error('Anderes Konto auf diesem Gerät');
@@ -176,7 +225,7 @@ export async function runSync({ getDb, update, remote, userId, now = Date.now() 
 
   let out;
   update(cur => {
-    const r = merge(cur, snap, start);
+    const r = merge(cur, snap, start, undefined, keysOf);
     out = r.push;
     return r.patch;
   });

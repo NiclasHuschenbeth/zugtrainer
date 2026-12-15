@@ -18,8 +18,8 @@ import { Board } from './board.js';
 /** Faktor für alle automatischen Pausen (Einstellung „Tempo der vorgespielten Züge“). */
 export const TEMPO = { slow: 2.5, normal: 1, fast: 0.5 };
 
-/** Erklärungstexte beim Training: kurz zeigen (Lesezeit nach Länge), anhalten bis „Weiter“, oder aus. */
-export const explainOf = s => (s.explain === 'pause' || s.explain === 'off' ? s.explain : 'short');
+/** Erklärungstexte beim Training: anhalten bis „Weiter“ (Standard), kurz zeigen (Lesezeit nach Länge) oder aus. */
+export const explainOf = s => (s.explain === 'short' || s.explain === 'off' ? s.explain : 'pause');
 
 class Engine {
   constructor(o) {
@@ -32,6 +32,7 @@ class Engine {
     this.message = null;
     this.shown = 0;
     this.waiting = false;
+    this.peek = null; // Rückblick: Index des angezeigten früheren Zugs (-1 = Ausgangsstellung), sonst null
   }
 
   later(fn, ms) {
@@ -84,6 +85,7 @@ class Engine {
     this.errors = new Set();
     this.waiting = false;
     this.paused = false;
+    this.peek = null;
     const start = kind === 'teach' ? 0 : Math.max(0, this.first - 1);
     this.i = start;
     this.shown = start;
@@ -132,24 +134,76 @@ class Engine {
     return !(this.phase === 'quiz' && idx + 1 === this.i && this.ask.has(this.i));
   }
 
+  /**
+   * Kommentar zum Gegnerzug, der vor einer Abfrage verborgen blieb (er könnte die Antwort verraten).
+   * Nach dem abgefragten Zug idx wird er nachgereicht.
+   */
+  hiddenBefore(idx) {
+    if (this.phase !== 'quiz' || !this.ask.has(idx) || idx < 1 || explainOf(this.opts()) === 'off') return '';
+    return this.line.nodes[idx - 1].comment || '';
+  }
+
   /** Nach einem gezeigten Zug weitermachen: bei Erklärungstext länger warten oder anhalten. */
   continueAfter(idx, base) {
-    if (!this.commentVisible(idx)) return this.later(() => this.step(), base);
+    const extra = this.hiddenBefore(idx);
+    if (!this.commentVisible(idx) && !extra) return this.later(() => this.step(), base);
     if (explainOf(this.opts()) === 'pause') {
       this.paused = true;
       this.onChange();
       return;
     }
-    const len = this.line.nodes[idx].comment.length;
+    const len = (this.commentVisible(idx) ? this.line.nodes[idx].comment.length : 0) + extra.length;
     this.later(() => this.step(), Math.max(base, Math.min(10000, 1500 + 45 * len)));
   }
 
   /** Nach dem Anhalten bei einem Erklärungstext weiter. */
   resume() {
     if (!this.paused) return;
+    if (this.peek !== null) this.leavePeek();
     this.paused = false;
     this.onChange();
     this.later(() => this.step(), 150);
+  }
+
+  /** Rückblick möglich? Nur wenn der Trainer gerade wartet (Abfrage, Erklärung, Variante fertig). */
+  canBack() {
+    const idle = this.waiting || this.paused || this.phase === 'lineDone';
+    const top = this.peek === null ? this.shown - 1 : this.peek;
+    return idle && top >= 0;
+  }
+
+  /** Einen Zug zurück: frühere Stellung mit ihrem Kommentar ansehen (ohne Bewertung, nur zum Nachlesen). */
+  back() {
+    if (!this.canBack()) return;
+    this.peek = (this.peek === null ? this.shown - 1 : this.peek) - 1;
+    const n = this.peek >= 0 ? this.line.nodes[this.peek] : null;
+    const fen = n ? n.fen : this.line.startFen;
+    this.cg.set({
+      fen,
+      turnColor: turnOf(fen),
+      lastMove: n ? [n.from, n.to] : undefined,
+      check: posFromFen(fen).isCheck(),
+      movable: { color: undefined, dests: new Map() },
+    });
+    this.cg.setAutoShapes(n && n.shapes ? n.shapes : []);
+    this.onChange();
+  }
+
+  /** Rückblick beenden: zurück zur aktuellen Stellung. */
+  leavePeek() {
+    if (this.peek === null) return;
+    this.peek = null;
+    if (this.waiting) {
+      this.showPosition(this.i, true);
+      this.cg.setAutoShapes(this.phase === 'teach' ? this.hintShape() : this.hinted ? this.pieceShape() : []);
+    } else if (this.shown > 0) {
+      const n = this.line.nodes[this.shown - 1];
+      this.cg.set({ fen: n.fen, turnColor: turnOf(n.fen), lastMove: [n.from, n.to], check: posFromFen(n.fen).isCheck(), movable: { color: undefined, dests: new Map() } });
+      this.cg.setAutoShapes([]);
+    } else {
+      this.showPosition(0, false);
+    }
+    this.onChange();
   }
 
   /** Nur die Figur markieren, die zieht. */
@@ -174,7 +228,7 @@ class Engine {
   }
 
   onUserMove(orig, dest) {
-    if (!this.waiting) return;
+    if (!this.waiting || this.peek !== null) return;
     const i = this.i;
     const node = this.line.nodes[i];
     const fen = this.fenBefore(i);
@@ -226,7 +280,7 @@ class Engine {
   }
 
   hint() {
-    if (!this.waiting || this.phase !== 'quiz') return;
+    if (!this.waiting || this.phase !== 'quiz' || this.peek !== null) return;
     this.markError();
     this.hinted = true;
     this.message = { kind: 'info', text: 'Tipp: Die markierte Figur zieht.' };
@@ -236,7 +290,7 @@ class Engine {
 
   /** Lösung: der Zug wird vorgespielt (zählt als Fehler). */
   solve() {
-    if (!this.waiting || this.phase !== 'quiz') return;
+    if (!this.waiting || this.phase !== 'quiz' || this.peek !== null) return;
     this.markError();
     this.waiting = false;
     const n = this.line.nodes[this.i];
@@ -267,11 +321,13 @@ class Engine {
   }
 
   repeat() {
+    this.peek = null;
     this.message = null;
     this.startPass('quiz');
   }
 
   next() {
+    this.peek = null;
     if (this.taskNo + 1 < this.tasks.length) {
       this.taskNo++;
       this.startTask();
@@ -324,7 +380,10 @@ export function Trainer({ rep, progress, mode, chapter, focusKey, visits, settin
     const h = ev => {
       const e = eng.current;
       if (!e || (ev.key !== 'Enter' && ev.key !== ' ') || /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test((ev.target && ev.target.tagName) || '')) return;
-      if (e.paused) {
+      if (e.peek !== null && !e.paused) {
+        ev.preventDefault();
+        e.leavePeek();
+      } else if (e.paused) {
         ev.preventDefault();
         e.resume();
       } else if (e.phase === 'lineDone') {
@@ -333,7 +392,18 @@ export function Trainer({ rep, progress, mode, chapter, focusKey, visits, settin
       }
     };
     window.addEventListener('keydown', h);
-    return () => window.removeEventListener('keydown', h);
+    // Pfeil nach links: einen Zug zurückblicken
+    const arrows = ev => {
+      const e = eng.current;
+      if (!e || ev.key !== 'ArrowLeft' || /^(INPUT|SELECT|TEXTAREA)$/.test((ev.target && ev.target.tagName) || '')) return;
+      ev.preventDefault();
+      e.back();
+    };
+    window.addEventListener('keydown', arrows);
+    return () => {
+      window.removeEventListener('keydown', h);
+      window.removeEventListener('keydown', arrows);
+    };
   }, []);
 
   if (!tasks.length) {
@@ -383,7 +453,9 @@ export function Trainer({ rep, progress, mode, chapter, focusKey, visits, settin
         : html`<${Status} e=${e} rep=${rep} />
             <${MoveList} e=${e} line=${line} />
             <div class="row trainer-actions">
-              ${e && e.phase === 'quiz' && html`
+              ${e && html`<button class="btn small" disabled=${!e.canBack()} onClick=${() => e.back()} title="Einen Zug zurück, um Stellung und Erklärung nachzulesen (Pfeiltaste links)">← Zurück</button>`}
+              ${e && e.peek !== null && html`<button class="btn small primary" onClick=${() => e.leavePeek()}>Zur aktuellen Stellung ⏎</button>`}
+              ${e && e.phase === 'quiz' && e.peek === null && html`
                 <button class="btn small" disabled=${!e.waiting} onClick=${() => e.hint()}>💡 Tipp</button>
                 <button class="btn small" disabled=${!e.waiting} onClick=${() => e.solve()}>Lösung zeigen</button>`}
               ${e && e.phase === 'lineDone' && html`
@@ -408,8 +480,8 @@ export function PlaySettings({ settings, setSettings }) {
   return html`<div class="play-settings stack tight">
     <label class="field">Erklärungstexte
       <select value=${explainOf(settings)} onChange=${ev => setSettings({ explain: ev.target.value })}>
-        <option value="short">Kurz zeigen (Zeit je nach Länge)</option>
         <option value="pause">Anhalten, bis ich „Weiter“ drücke</option>
+        <option value="short">Kurz zeigen (Zeit je nach Länge)</option>
         <option value="off">Nicht zeigen</option>
       </select>
     </label>
@@ -450,6 +522,10 @@ function Result({ e }) {
 function Status({ e, rep }) {
   if (!e) return null;
   let prompt;
+  if (e.peek !== null) {
+    prompt = html`<div class="msg info">Rückblick: Hier kannst du frühere Züge und Erklärungen nachlesen. Danach geht es an derselben Stelle weiter.</div>`;
+    return html`<div class="status">${prompt}</div>`;
+  }
   if (e.phase === 'lineDone') {
     prompt = e.lineOk
       ? html`<div class="msg ok">Variante fehlerfrei gespielt.</div>`
@@ -482,6 +558,16 @@ function Status({ e, rep }) {
  * (er kann den gesuchten Zug nennen).
  */
 function MoveList({ e, line }) {
+  if (e && e.peek !== null) {
+    if (e.peek < 0) return html`<div class="movelist last-only"><div class="small muted">Rückblick</div><span class="muted">Ausgangsstellung</span></div>`;
+    const p = line.nodes[e.peek];
+    const pb = e.peek ? line.nodes[e.peek - 1].fen : line.startFen;
+    return html`<div class="movelist last-only">
+      <div class="small muted">Rückblick</div>
+      <b class="mv-last">${moveText(pb, p.san)}${p.glyph || ''}</b>
+      ${e.commentVisible(e.peek) && html`<p class="cm">${p.comment}</p>`}
+    </div>`;
+  }
   const shown = e ? e.shown : 0;
   if (!shown) return html`<div class="movelist last-only"><span class="muted">Grundstellung</span></div>`;
   const i = shown - 1;
@@ -489,7 +575,11 @@ function MoveList({ e, line }) {
   const before = i ? line.nodes[i - 1].fen : line.startFen;
   // Kommentar nur, wenn er nichts verrät: wird gleich danach abgefragt, gar nicht erst zeigen (sonst flackert er kurz auf)
   const show = e ? e.commentVisible(i) : !!n.comment;
+  // Nach einer Abfrage: den vorher verborgenen Kommentar zum Gegnerzug nachreichen
+  const extra = e && i > 0 && !e.waiting ? e.hiddenBefore(i) : '';
   return html`<div class="movelist last-only">
+    ${extra && html`<div class="small muted">Zu ${moveText(i > 1 ? line.nodes[i - 2].fen : line.startFen, line.nodes[i - 1].san)}</div>
+      <p class=${`cm ${e && e.paused ? 'cm-hl' : ''}`}>${extra}</p>`}
     <div class="small muted">Letzter Zug</div>
     <b class="mv-last">${moveText(before, n.san)}${n.glyph || ''}</b>
     ${show && html`<p class=${`cm ${e && e.paused ? 'cm-hl' : ''}`}>${n.comment}</p>`}

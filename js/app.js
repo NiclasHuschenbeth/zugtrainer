@@ -23,7 +23,7 @@ import { CONFIG } from './config.js';
 import { AccountDialog } from './ui/account.js';
 import { FeedbackDialog } from './ui/feedback.js';
 import { cloudEnabled, currentSession, deleteAccount, fetchCourses, fetchCourseVersions, maySignedIn, onAuthChange, sendFeedback, sendLoginLink, signOut, supabaseRemote, verifyCode } from './lib/cloud.js';
-import { parseRepertoirePgn } from './lib/repertoire.js';
+import { derived, parseRepertoirePgn } from './lib/repertoire.js';
 import { emptySync, isCourseId, runSync } from './lib/sync.js';
 
 const SYNC_KEYS = ['repertoires', 'progress', 'activity', 'settings', 'sync'];
@@ -360,7 +360,7 @@ function App() {
     let ok = false;
     try {
       const remote = await supabaseRemote(acc.userId);
-      await runSync({ getDb: () => dbRef.current, update: fn => update(fn, { fromSync: true }), remote, userId: acc.userId });
+      await runSync({ getDb: () => dbRef.current, update: fn => update(fn, { fromSync: true }), remote, userId: acc.userId, keysOf: chapterKeysOf });
       setSyncStatus('idle');
       ok = true;
       reportLogin(acc, await preloadCourses());
@@ -651,6 +651,44 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
   const saveRep = rep =>
     update(cur => ({ repertoires: cur.repertoires.map(r => (r.id === rep.id ? { ...rep, ...(isCourseId(rep.id) ? { pristine: false } : {}), updatedAt: Date.now() } : r)) }));
 
+  /** Stellungen eines Kapitels (Züge und Schlüsselstellungen), für das Zurücksetzen des Lernfortschritts. */
+  const chapterKeysOf = (repId, name) => {
+    const rep = (dbRef.current.repertoires || []).find(r => r.id === repId);
+    const ci = rep ? rep.chapters.findIndex(c => c.name === name) : -1;
+    if (ci < 0) return null;
+    const d = derived(rep);
+    const keys = new Set(d.chapterKeys[ci]);
+    for (const k of d.keyPositions) if (k.chapter === ci) keys.add(k.id);
+    return keys;
+  };
+
+  /** Lernfortschritt auf null: ganzes Repertoire (chapter = null) oder ein Kapitel. Gilt auch auf den anderen Geräten. */
+  const resetProgress = (repId, chapter = null) => {
+    const now = Date.now();
+    update(cur => {
+      const rep = cur.repertoires.find(r => r.id === repId);
+      if (!rep) return {};
+      const resets = { ...(cur.settings.resets || {}) };
+      const r = { ...(resets[repId] || {}) };
+      const progress = { ...cur.progress };
+      if (chapter === null) {
+        r.all = now;
+        delete r.ch;
+        delete progress[repId];
+      } else {
+        const name = rep.chapters[chapter].name;
+        r.ch = { ...(r.ch || {}), [name]: now };
+        const keys = chapterKeysOf(repId, name) || new Set();
+        const mine = { ...(progress[repId] || {}) };
+        for (const k of keys) delete mine[k];
+        progress[repId] = mine;
+      }
+      resets[repId] = r;
+      return { progress, settings: { ...cur.settings, resets, updatedAt: now } };
+    });
+    scheduleSync(500);
+  };
+
   const removeRepertoire = id =>
     update(cur => {
       // Kurs: nur ausblenden. Lernstand bleibt, der Kurs steht dann unter „Weitere freigeschaltete Kurse“ (auf allen Geräten)
@@ -878,6 +916,7 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
         go('home');
       }}
       unhide=${() => hideRepertoire(rep.id, false)}
+      resetProgress=${ch => resetProgress(rep.id, ch)}
       isCourse=${isCourseId(rep.id)}
       back=${() => go('home')}
       openLogin=${cloudEnabled() ? () => setShowAccount(true) : null}

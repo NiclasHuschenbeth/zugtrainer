@@ -68,7 +68,7 @@ export function BoardSettings({ settings, setSettings, onClose }) {
           </select>
         </label>
         <label class="field">Erklärungstexte beim Training
-          <select value=${settings.explain === 'pause' || settings.explain === 'off' ? settings.explain : 'short'} onChange=${ev => setSettings({ explain: ev.target.value })}>
+          <select value=${settings.explain === 'short' || settings.explain === 'off' ? settings.explain : 'pause'} onChange=${ev => setSettings({ explain: ev.target.value })}>
             <option value="short">Kurz zeigen (Zeit je nach Länge)</option>
             <option value="pause">Anhalten, bis ich „Weiter“ drücke</option>
             <option value="off">Nicht zeigen</option>

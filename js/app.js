@@ -343,6 +343,18 @@ function App() {
     else setLoginNote(names.length ? { kind: 'found', names } : null);
   };
 
+  // Stellungen eines Kapitels (für zurückgesetzten Lernfortschritt). Muss vor den frühen returns stehen,
+  // sonst kennt doSync die Funktion nicht, solange die Zugangssperre angezeigt wird.
+  const chapterKeysOf = (repId, name) => {
+    const rep = (dbRef.current.repertoires || []).find(r => r.id === repId);
+    const ci = rep ? rep.chapters.findIndex(c => c.name === name) : -1;
+    if (ci < 0) return null;
+    const d = derived(rep);
+    const keys = new Set(d.chapterKeys[ci]);
+    for (const k of d.keyPositions) if (k.chapter === ci) keys.add(k.id);
+    return keys;
+  };
+
   /** Gleicht mit dem Konto ab. -> true bei Erfolg */
   const doSync = async () => {
     const acc = accountRef.current;
@@ -666,16 +678,6 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
     update(cur => ({ repertoires: cur.repertoires.map(r => (r.id === rep.id ? { ...rep, ...(isCourseId(rep.id) ? { pristine: false } : {}), updatedAt: Date.now() } : r)) }));
 
   /** Stellungen eines Kapitels (Züge und Schlüsselstellungen), für das Zurücksetzen des Lernfortschritts. */
-  const chapterKeysOf = (repId, name) => {
-    const rep = (dbRef.current.repertoires || []).find(r => r.id === repId);
-    const ci = rep ? rep.chapters.findIndex(c => c.name === name) : -1;
-    if (ci < 0) return null;
-    const d = derived(rep);
-    const keys = new Set(d.chapterKeys[ci]);
-    for (const k of d.keyPositions) if (k.chapter === ci) keys.add(k.id);
-    return keys;
-  };
-
   /** Lernfortschritt auf null: ganzes Repertoire (chapter = null) oder ein Kapitel. Gilt auch auf den anderen Geräten. */
   const resetProgress = (repId, chapter = null) => {
     const now = Date.now();

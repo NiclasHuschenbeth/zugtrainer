@@ -92,15 +92,15 @@ export async function verifyCode(email, token) {
 /** Anmeldung über den Link aus der Mail. Der Link führt nur zur Seite; eingeloggt wird erst beim Klick auf den Knopf,
  *  damit automatische Link-Prüfungen der Mailanbieter (z. B. Hotmail) den einmaligen Link nicht verbrauchen. */
 export function takeLoginHash() {
-  const m = location.hash.match(/^#login=([A-Za-z0-9_-]+)/);
+  const m = location.hash.match(/^#login=([A-Za-z0-9_-]+)(?:&t=(signup))?/);
   if (!m) return null;
   history.replaceState(null, '', location.pathname + location.search);
-  return m[1];
+  return { hash: m[1], type: m[2] || 'email' }; // signup: Mail "Konto bestätigen" bei der ersten Anmeldung
 }
 
-export async function verifyLinkToken(tokenHash) {
+export async function verifyLinkToken({ hash, type }) {
   const c = await getClient();
-  const { error } = await c.auth.verifyOtp({ token_hash: tokenHash, type: 'email' });
+  const { error } = await c.auth.verifyOtp({ token_hash: hash, type });
   if (error) throw error;
 }
 

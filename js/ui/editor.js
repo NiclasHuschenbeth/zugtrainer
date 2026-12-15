@@ -328,6 +328,8 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
   const hits = refsAt(refReps, fen);
   const fens = [chapter.startFen, ...trail.map(n => n.fen)];
   const known = hits.length ? fens.length - 1 : lastKnown(refReps, fens);
+  // Die Zeile unter dem Brett nur, wenn die Repertoire-Züge nicht ohnehin in Übersicht oder Reiter „Repertoires“ zu sehen sind
+  const refShown = panelOpen && (infoTab === 'overview' || infoTab === 'refs');
   const lastText = known > 0 ? `nach ${moveText(known > 1 ? trail[known - 2].fen : chapter.startFen, trail[known - 1].san)}` : 'ab der Ausgangsstellung';
   const playSan = san => playMove(parseSan(posFromFen(fen), san));
 
@@ -353,7 +355,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
       </div>
       <${FenRow} fen=${fen} free=${free} onLoad=${loadFen} />
       <${PgnRow} rep=${w} chapter=${chapter} />
-      ${refReps.length > 0 && (hits.length > 0 || known >= 0) && html`<div class="ref-line small" title="Züge aus deinen Repertoires in dieser Stellung (Details im Reiter „Repertoires“)">
+      ${refReps.length > 0 && !refShown && (hits.length > 0 || known >= 0) && html`<div class="ref-line small" title="Züge aus deinen Repertoires in dieser Stellung (Details im Reiter „Repertoires“)">
         ${hits.length
           ? hits.map(h => html`<span class="ref-item"><span class="muted">${h.rep.name}:</span>${' '}${h.moves.length
               ? html`${h.moves.slice(0, 3).map((m, i) => html`${i ? ' ' : ''}<button class=${`link ref-move ${m.main && m.own ? 'main' : ''}`} onClick=${() => playSan(m.san)}>${moveText(fen, m.san)}</button>`)}${h.moves.length > 3 && html`${' '}<button class="link muted" title="Alle Züge im Reiter „Repertoires“" onClick=${() => { setTab('refs'); if (!narrow && !panelOpen) setSettings({ edPanel: true }); }}>+${h.moves.length - 3}</button>`}`
@@ -446,7 +448,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
 
       <div class=${`card ed-info ${infoTab === 'moves' || !panelOpen ? 'off' : ''}`}>
         <div class="ed-pane" hidden=${infoTab !== 'overview'}>
-          <${OverviewPanel} fen=${fen} settings=${settings} setSettings=${setSettings} returnTo=${free ? { name: 'analyse' } : { name: 'edit', repId: w.id }} hits=${hits} hasRefs=${refReps.length > 0} active=${panelOpen && infoTab === 'overview'} onPlay=${playSan} />
+          <${OverviewPanel} fen=${fen} settings=${settings} setSettings=${setSettings} returnTo=${free ? { name: 'analyse' } : { name: 'edit', repId: w.id }} hits=${hits} hasRefs=${refReps.length > 0} known=${known} lastText=${lastText} active=${panelOpen && infoTab === 'overview'} onPlay=${playSan} />
         </div>
         ${narrow && html`<div class="ed-pane" hidden=${infoTab !== 'engine'}>${enginePanel}</div>`}
         <div class="ed-pane" hidden=${infoTab !== 'cloud'}>
@@ -842,7 +844,7 @@ function RefPanel({ refs, refOff, setRefOff, hits, fen, known, lastText, onPlay 
  * Übersicht: Datenbank (Lichess, wenn angemeldet), Cloud-Bewertung (wenn eingeschaltet) und Repertoire-Züge
  * in einer Tabelle, eine Zeile pro Zug. Klick auf eine Zeile spielt den Zug.
  */
-function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, active, onPlay }) {
+function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, known = -1, lastText = '', active, onPlay }) {
   const token = settings.lichessToken;
   const preset = settings.explorer;
   const speeds = speedKey(settings.dbSpeeds);
@@ -950,6 +952,7 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, ac
         </table>`
       : !loadingDb && !loadingCloud && html`<p class="muted small">${token || cloudOn || hasRefs ? 'Zu dieser Stellung gibt es keine Angaben.' : 'Schalte die Cloud-Bewertung ein oder melde dich bei Lichess an, um hier Züge zu sehen.'}</p>`}
     ${(loadingDb || loadingCloud) && html`<span class="muted small">lädt …</span>`}
+    ${hasRefs && !hits.length && known >= 0 && html`<p class="muted small">Nicht mehr im Repertoire (zuletzt ${lastText}).</p>`}
     ${!token && html`<p class="muted small">Partien aus der Lichess-Datenbank gibt es nur mit Lichess-Anmeldung.${' '}<button class="link" onClick=${() => startLogin(returnTo)}>Mit Lichess anmelden</button></p>`}
     ${!cloudOn && html`<p class="muted small">Cloud-Bewertung ist aus. Beim Einschalten gehen die Stellung und deine IP-Adresse an chessdb.cn (Server in China).</p>`}
   </div>`;

@@ -8,7 +8,7 @@ export function maySignedIn() {
   if (!cloudEnabled()) return false;
   try {
     const key = 'sb-' + new URL(CONFIG.supabaseUrl).hostname.split('.')[0] + '-auth-token';
-    return !!localStorage.getItem(key) || /access_token=|error_description=/.test(location.hash);
+    return !!localStorage.getItem(key) || /access_token=|error_description=|login=/.test(location.hash);
   } catch {
     return false;
   }
@@ -86,6 +86,21 @@ export async function sendLoginLink(email, captchaToken) {
 export async function verifyCode(email, token) {
   const c = await getClient();
   const { error } = await c.auth.verifyOtp({ email, token: token.trim(), type: 'email' });
+  if (error) throw error;
+}
+
+/** Anmeldung über den Link aus der Mail. Der Link führt nur zur Seite; eingeloggt wird erst beim Klick auf den Knopf,
+ *  damit automatische Link-Prüfungen der Mailanbieter (z. B. Hotmail) den einmaligen Link nicht verbrauchen. */
+export function takeLoginHash() {
+  const m = location.hash.match(/^#login=([A-Za-z0-9_-]+)/);
+  if (!m) return null;
+  history.replaceState(null, '', location.pathname + location.search);
+  return m[1];
+}
+
+export async function verifyLinkToken(tokenHash) {
+  const c = await getClient();
+  const { error } = await c.auth.verifyOtp({ token_hash: tokenHash, type: 'email' });
   if (error) throw error;
 }
 

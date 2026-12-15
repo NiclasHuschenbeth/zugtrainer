@@ -20,9 +20,9 @@ import { BoardSettings } from './ui/boardsettings.js';
 import './lib/theme.js';
 import { Gate } from './ui/gate.js';
 import { CONFIG } from './config.js';
-import { AccountDialog } from './ui/account.js';
+import { AccountDialog, LinkLogin } from './ui/account.js';
 import { FeedbackDialog } from './ui/feedback.js';
-import { cloudEnabled, currentSession, deleteAccount, fetchCourses, fetchCourseVersions, maySignedIn, onAuthChange, sendFeedback, sendLoginLink, signOut, supabaseRemote, verifyCode } from './lib/cloud.js';
+import { cloudEnabled, currentSession, deleteAccount, fetchCourses, fetchCourseVersions, maySignedIn, onAuthChange, sendFeedback, sendLoginLink, signOut, supabaseRemote, takeLoginHash, verifyCode, verifyLinkToken } from './lib/cloud.js';
 import { derived, parseRepertoirePgn } from './lib/repertoire.js';
 import { emptySync, isCourseId, runSync } from './lib/sync.js';
 
@@ -94,6 +94,7 @@ function App() {
   const accountRef = useRef(null);
   const [syncStatus, setSyncStatus] = useState('idle'); // idle | syncing | error | offline
   const [showAccount, setShowAccount] = useState(false);
+  const [linkToken, setLinkToken] = useState(() => takeLoginHash()); // Link aus der Anmeldemail, wartet auf Klick
   const [showBoard, setShowBoard] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [loginNote, setLoginNote] = useState(null); // Rückmeldung nach der Anmeldung: loading | found | none | error
@@ -573,6 +574,19 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
           onLogin=${() => setShowAccount(true)}
           onOtherEmail=${() => doSignOut().then(() => setShowAccount(true))}
           onRetry=${() => doSync()} /></main>
+        ${linkToken &&
+        html`<${LinkLogin}
+          signedIn=${!!account}
+          onConfirm=${async () => {
+            await watchAuth();
+            await verifyLinkToken(linkToken);
+          }}
+          onClose=${() => setLinkToken(null)}
+          onNewCode=${() => {
+            setLinkToken(null);
+            setShowAccount(true);
+          }}
+        />`}
         ${showAccount &&
         html`<${AccountDialog}
           account=${account}
@@ -1016,6 +1030,19 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
       chosen=${c => (db.settings.coursesChosen ? db.repertoires.some(r => r.id === 'course-' + c.id && !r.locked) : defaultPick(c))}
       onApply=${applyChoice}
       onClose=${() => setChoice(null)}
+    />`}
+    ${linkToken &&
+    html`<${LinkLogin}
+      signedIn=${!!account}
+      onConfirm=${async () => {
+        await watchAuth();
+        await verifyLinkToken(linkToken);
+      }}
+      onClose=${() => setLinkToken(null)}
+      onNewCode=${() => {
+        setLinkToken(null);
+        setShowAccount(true);
+      }}
     />`}
     ${showAccount &&
     html`<${AccountDialog}

@@ -193,3 +193,35 @@ export function AccountDialog({ account, status, lastSync, onClose, onSend, onVe
     </div>
   </div>`;
 }
+
+/** Kommt jemand über den Link aus der Anmeldemail, meldet erst dieser Knopf an (siehe takeLoginHash in cloud.js). */
+export function LinkLogin({ signedIn, onConfirm, onClose, onNewCode }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      await onConfirm();
+      onClose();
+    } catch {
+      setFailed(true);
+    }
+    setBusy(false);
+  };
+  return html`<div class="modal">
+    <div class="modal-box account" role="dialog" aria-label="Anmelden">
+      <h2>Anmelden</h2>
+      ${failed
+        ? html`<p>Dieser Link ist abgelaufen oder wurde schon benutzt. Fordere einfach einen neuen Code an und tippe die Ziffern ein.</p>
+            <div class="row">
+              <button class="btn" onClick=${onNewCode}>Neuen Code anfordern</button>
+              <button class="btn ghost" onClick=${onClose}>Schließen</button>
+            </div>`
+        : html`<p>${signedIn ? 'Du bist auf diesem Gerät schon angemeldet. Mit dem Knopf meldest du dich mit der Adresse aus der Mail an.' : 'Klicke auf den Knopf, um dich im Modern Chess Trainer anzumelden.'}</p>
+            <div class="row">
+              <button class="btn" disabled=${busy} onClick=${go}>${busy ? 'Melde an …' : 'Jetzt anmelden'}</button>
+              <button class="btn ghost" disabled=${busy} onClick=${onClose}>Abbrechen</button>
+            </div>`}
+    </div>
+  </div>`;
+}

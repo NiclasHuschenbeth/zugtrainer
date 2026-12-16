@@ -584,7 +584,24 @@ html[data-board="brown"] { --coord-light-sq: #B58863; --coord-dark-sq: #F0D9B5; 
 main.wide:has(> .editor.v2) { padding-top: 12px; padding-bottom: 12px; }
 .editor.v2 { --ed-h: max(500px, calc(100vh - 78px)); min-height: var(--ed-h); grid-template-columns: minmax(0, min(var(--board-px), calc(var(--ed-h) - 110px))) minmax(340px, 1fr); align-items: stretch; }
 @supports (height: 100dvh) { .editor.v2 { --ed-h: max(500px, calc(100dvh - 78px)); } }
-.editor.v2 .editor-board { min-width: 0; } /* Brett + Pfeiltasten + FEN + Repertoire-Zeile: ist die Spalte höher, wächst der Editor mit (nie über die Fußzeile) */
+.editor.v2 .editor-board { min-width: 0; display: flex; flex-direction: column; }
+/* Partien unter dem Brett: Brett etwas kleiner, die Liste füllt den Rest und scrollt innen (bestimmt die Höhe nicht mit) */
+.editor.v2.with-games { grid-template-columns: minmax(0, min(var(--board-px), calc(var(--ed-h) - 200px))) minmax(340px, 1fr); }
+.board-games { flex: 1 1 0; min-height: 110px; position: relative; margin-top: 6px; }
+.board-games .bg-inner { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.bg-head { display: flex; align-items: center; gap: .5rem; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+.bg-head .grow { flex: 1; }
+.bg-msg { padding: 4px 8px; }
+.bg-list { flex: 1 1 0; overflow-y: auto; }
+.games-table.compact { width: 100%; border-collapse: collapse; font-size: .8rem; }
+.games-table.compact td { font-size: .8rem; padding: 1px 5px; border-bottom: 1px solid var(--line); line-height: 1.35; }
+.games-table.compact tr { cursor: pointer; }
+.games-table.compact tr:hover td { background: var(--bg); }
+.games-table.compact td.pl { max-width: 7.5rem; }
+.editor.v2.with-games .row.nav { flex-wrap: nowrap; gap: 4px; }
+.editor.v2.with-games .row.nav .check { white-space: nowrap; }
+.ed-head.in-moves { display: flex; flex: none !important; padding: 0 !important; min-height: 0; overflow: visible; justify-content: flex-end; }
+.ed-head.in-moves > .row.between > .row { margin-left: auto; } /* Brett + Pfeiltasten + FEN + Repertoire-Zeile: ist die Spalte höher, wächst der Editor mit (nie über die Fußzeile) */
 .editor.v2 .editor-side { contain: size; min-height: 0; gap: 6px; overflow: hidden; } /* rechte Seite bestimmt die Höhe nicht mit, sie scrollt innen */
 .editor.v2 .card { padding: 10px 12px; gap: .45rem; }
 /* Kopf in einer Zeile: Name, Kapitelauswahl, Knöpfe */

@@ -49,6 +49,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
   const [promo, setPromo] = useState(null); // Bauernumwandlung: { from, to } wartet auf Figurenwahl
   const [addOpen, setAddOpen] = useState(false);
   const [more, setMore] = useState(false);
+  const [fenOpen, setFenOpen] = useState(false);
   const [editNote, setEditNote] = useState(null); // Zug, dessen Kommentar gerade bearbeitet wird (Pfad als Text)
   const narrow = useNarrow();
   const [tab, setTab] = useState(() => (matchMedia(NARROW).matches ? 'moves' : 'overview')); // moves (nur schmal) | overview | engine | cloud | db | refs | games
@@ -332,44 +333,14 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
   const known = hits.length ? fens.length - 1 : lastKnown(refReps, fens);
   // Die Zeile unter dem Brett nur, wenn die Repertoire-Züge nicht ohnehin in Übersicht oder Reiter „Repertoires“ zu sehen sind
   const refShown = panelOpen && (infoTab === 'overview' || infoTab === 'refs');
+  const boardGames = !narrow && settings.boardGames !== false;
+  const headInMoves = free && !narrow; // Analyse: „Speichern / Öffnen · Neu“ steht in der Kopfzeile der Notation
   const lastText = known > 0 ? `nach ${moveText(known > 1 ? trail[known - 2].fen : chapter.startFen, trail[known - 1].san)}` : 'ab der Ausgangsstellung';
   const playSan = san => playMove(parseSan(posFromFen(fen), san));
 
-  return html`<div class=${`editor v2 ${free ? 'free' : ''}`}>
-    <div class="editor-board">
-      <div class="boardrow">
-        <${EvalBar} ev=${ev} whiteBelow=${orient === 'white'} />
-        <${Board} orientation=${orient} onReady=${c => { cg.current = c; setReady(true); }} onMove=${onBoardMove} onShapes=${onShapes} />
-      </div>
-      ${promo && html`<div class="row promo">
-        <b>Umwandeln in:</b>
-        ${[['queen', 'Dame'], ['rook', 'Turm'], ['bishop', 'Läufer'], ['knight', 'Springer']].map(([r, t]) => html`<button class="btn small" onClick=${() => choosePromo(r)}>${t}</button>`)}
-        <button class="btn small ghost" onClick=${() => setPromo(null)}>Abbrechen</button>
-      </div>`}
-      <div class="row nav">
-        <button class="btn small" onClick=${() => setPath([])} title="Zum Anfang (↑)">⏮</button>
-        <button class="btn small" onClick=${back} title="Zug zurück (←)">◀</button>
-        <button class="btn small" onClick=${forward} title="Zug vor (→)">▶</button>
-        <button class="btn small" onClick=${toEnd} title="Zum Ende (↓)">⏭</button>
-        <button class="btn small" onClick=${() => setFlipped(!flipped)} title="Brett drehen (F)">⇅ Drehen</button>
-        ${onScrim && html`<button class="btn small" onClick=${() => onScrim({ fen: chapter.startFen, sans: trail.map(n => n.san), color: orient, at: fen })} title="Eine Testpartie gegen Lichess-Spieler, Maia oder Stockfish ab dieser Stellung spielen">▶ Testpartie ab hier</button>`}
-        <label class="check small" title="Zeigt die Züge, die an dieser Stelle schon im Repertoire stehen, als Pfeile"><input type="checkbox" checked=${arrows} onChange=${e => setSettings({ varArrows: e.target.checked })} /> Pfeile</label>
-      </div>
-      <${FenRow} fen=${fen} free=${free} onLoad=${loadFen} />
-      <${PgnRow} rep=${w} chapter=${chapter} />
-      ${refReps.length > 0 && !refShown && (hits.length > 0 || known >= 0) && html`<div class="ref-line small" title="Züge aus deinen Repertoires in dieser Stellung (Details im Reiter „Repertoires“)">
-        ${hits.length
-          ? hits.map(h => html`<span class="ref-item"><span class="muted">${h.rep.name}:</span>${' '}${h.moves.length
-              ? html`${h.moves.slice(0, 3).map((m, i) => html`${i ? ' ' : ''}<button class=${`link ref-move ${m.main && m.own ? 'main' : ''}`} onClick=${() => playSan(m.san)}>${moveText(fen, m.san)}</button>`)}${h.moves.length > 3 && html`${' '}<button class="link muted" title="Alle Züge im Reiter „Repertoires“" onClick=${() => { setTab('refs'); if (!narrow && !panelOpen) setSettings({ edPanel: true }); }}>+${h.moves.length - 3}</button>`}`
-              : html`<span class="muted">Variante endet</span>`}</span>`)
-          : html`<span class="muted">Nicht mehr im Repertoire (zuletzt ${lastText})</span>`}
-      </div>`}
-    </div>
-
-    <div class="editor-side">
-      <div class="card ed-head">
+  const head = cls => html`<div class=${cls}>
         <div class="row between">
-          <b class="ed-title">${free ? 'Analyse' : w.name}</b>
+          ${!headInMoves && html`<b class="ed-title">${free ? 'Analyse' : w.name}</b>`}
           <span class="row">
             ${free
               ? html`<button class=${`btn small ${more ? 'on' : ''}`} aria-expanded=${more} onClick=${() => setMore(!more)} title="Als Repertoire speichern, Repertoire bearbeiten, PGN laden oder herunterladen">Speichern / Öffnen</button>`
@@ -411,7 +382,43 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
           ${addOpen && html`<${ChapterForm} count=${w.chapters.length} onAdd=${addChapters} onCancel=${() => setAddOpen(false)} />`}
           <div class="muted small">Züge gibst du auf dem Brett ein. Ein zweiter Zug in derselben Stellung legt eine Variante an. Pfeile und Markierungen zeichnest du mit der rechten Maustaste.</div>
         </div>`}
+      </div>`;
+  return html`<div class=${`editor v2 ${free ? 'free' : ''} ${boardGames ? 'with-games' : ''}`}>
+    <div class="editor-board">
+      <div class="boardrow">
+        <${EvalBar} ev=${ev} whiteBelow=${orient === 'white'} />
+        <${Board} orientation=${orient} onReady=${c => { cg.current = c; setReady(true); }} onMove=${onBoardMove} onShapes=${onShapes} />
       </div>
+      ${promo && html`<div class="row promo">
+        <b>Umwandeln in:</b>
+        ${[['queen', 'Dame'], ['rook', 'Turm'], ['bishop', 'Läufer'], ['knight', 'Springer']].map(([r, t]) => html`<button class="btn small" onClick=${() => choosePromo(r)}>${t}</button>`)}
+        <button class="btn small ghost" onClick=${() => setPromo(null)}>Abbrechen</button>
+      </div>`}
+      <div class="row nav">
+        <button class="btn small" onClick=${() => setPath([])} title="Zum Anfang (↑)">⏮</button>
+        <button class="btn small" onClick=${back} title="Zug zurück (←)">◀</button>
+        <button class="btn small" onClick=${forward} title="Zug vor (→)">▶</button>
+        <button class="btn small" onClick=${toEnd} title="Zum Ende (↓)">⏭</button>
+        <button class="btn small" onClick=${() => setFlipped(!flipped)} title="Brett drehen (F)">⇅ Drehen</button>
+        ${onScrim && html`<button class="btn small" onClick=${() => onScrim({ fen: chapter.startFen, sans: trail.map(n => n.san), color: orient, at: fen })} title="Eine Testpartie gegen Lichess-Spieler, Maia oder Stockfish ab dieser Stellung spielen">▶ Testpartie ab hier</button>`}
+        <label class="check small" title="Zeigt die Züge, die an dieser Stelle schon im Repertoire stehen, als Pfeile"><input type="checkbox" checked=${arrows} onChange=${e => setSettings({ varArrows: e.target.checked })} /> Pfeile</label>
+        ${boardGames && html`<button class=${`btn small ${fenOpen ? 'on' : ''}`} aria-expanded=${fenOpen} onClick=${() => setFenOpen(!fenOpen)} title="FEN der Stellung und PGN anzeigen, kopieren oder laden">FEN / PGN</button>`}
+      </div>
+      ${(!boardGames || fenOpen) && html`<${FenRow} fen=${fen} free=${free} onLoad=${loadFen} />
+      <${PgnRow} rep=${w} chapter=${chapter} />`}
+      ${refReps.length > 0 && !refShown && (hits.length > 0 || known >= 0) && html`<div class="ref-line small" title="Züge aus deinen Repertoires in dieser Stellung (Details im Reiter „Repertoires“)">
+        ${hits.length
+          ? hits.map(h => html`<span class="ref-item"><span class="muted">${h.rep.name}:</span>${' '}${h.moves.length
+              ? html`${h.moves.slice(0, 3).map((m, i) => html`${i ? ' ' : ''}<button class=${`link ref-move ${m.main && m.own ? 'main' : ''}`} onClick=${() => playSan(m.san)}>${moveText(fen, m.san)}</button>`)}${h.moves.length > 3 && html`${' '}<button class="link muted" title="Alle Züge im Reiter „Repertoires“" onClick=${() => { setTab('refs'); if (!narrow && !panelOpen) setSettings({ edPanel: true }); }}>+${h.moves.length - 3}</button>`}`
+              : html`<span class="muted">Variante endet</span>`}</span>`)
+          : html`<span class="muted">Nicht mehr im Repertoire (zuletzt ${lastText})</span>`}
+      </div>`}
+      ${boardGames && html`<${BoardGames} fen=${fen} token=${settings.lichessToken} orientation=${orient} settings=${settings} setSettings=${setSettings} onPlayLine=${playLine}
+        onAll=${() => { setTab('games'); if (!panelOpen) setSettings({ edPanel: true }); }} />`}
+    </div>
+
+    <div class="editor-side">
+      ${!headInMoves && head('card ed-head')}
 
       ${!narrow && html`<div class=${`card ed-engine ${settings.engine ? 'on' : ''}`}>${enginePanel}</div>`}
 
@@ -421,6 +428,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
       </div>
 
       <div class=${`card ed-moves ${narrow && infoTab !== 'moves' ? 'off' : ''}`}>
+        ${headInMoves && head('ed-head in-moves')}
         <${Tree} chapter=${chapter} path=${path.slice(0, trail.length)} select=${setPath} keyColor=${free ? null : w.color} />
         ${node
           ? html`<div class="node-tools">
@@ -1226,14 +1234,9 @@ const SORTS = {
  * stärksten), ab 2026 aus der eigenen Sammlung der Lichess-Übertragungen (lib/collection.js). Sortierbar nach Datum
  * und Elo; eine Partie lässt sich durchspielen und ab hier in die Notation übernehmen.
  */
-function ModelGamesPanel({ fen, token, orientation, active, settings, setSettings, onPlayLine }) {
+/** Lädt die Partien zur Stellung (eigene Sammlung ab 2026 + Lichess-Meister bis 2025), nur solange `active`. */
+function useModelGames(fen, token, active) {
   const [state, setState] = useState({ fen: null, games: null, total: 0, error: '', partial: '' });
-  const [view, setView] = useState(null); // { pgn, game }
-  const [busy, setBusy] = useState(null);
-  const sort = SORTS[settings.gamesSort] ? settings.gamesSort : 'rel';
-  const minElo = MIN_ELO.includes(settings.gamesMinElo) ? settings.gamesMinElo : 2200;
-  const slowOnly = !!settings.gamesSlow;
-
   useEffect(() => {
     if (!active) return;
     let live = true;
@@ -1272,23 +1275,81 @@ function ModelGamesPanel({ fen, token, orientation, active, settings, setSetting
       clearTimeout(t);
     };
   }, [fen, active, token]);
+  return [state.fen === fen ? state : null, setState];
+}
 
-  const show = async g => {
-    setBusy(g.id);
-    try {
-      setView({ pgn: g.src === 'bc' ? await collectionPgn(g) : await masterPgn(g.id, token), game: g });
-    } catch (err) {
-      setState(s => ({ ...s, partial: 'Die Partie konnte nicht geladen werden.' }));
-    }
-    setBusy(null);
-  };
-
-  const cur = state.fen === fen ? state : null;
+/** Filter und Reihenfolge aus den Einstellungen (gemeinsam für den Reiter und die Liste unter dem Brett). */
+function pickGames(cur, settings) {
+  const sort = SORTS[settings.gamesSort] ? settings.gamesSort : 'rel';
+  const minElo = MIN_ELO.includes(settings.gamesMinElo) ? settings.gamesMinElo : 2200;
+  const slowOnly = !!settings.gamesSlow;
   const list = cur && cur.games
     ? cur.games
         .filter(g => avgElo(g) >= minElo && (!slowOnly || (g.speed !== 'Blitz' && g.speed !== 'Schnellschach')))
         .sort(SORTS[sort])
     : [];
+  return { sort, minElo, slowOnly, list };
+}
+
+/** Partie zum Ansehen laden (Viewer mit „Bis hier in die Notation“). */
+function useGameView(token, onError) {
+  const [view, setView] = useState(null); // { pgn, game }
+  const [busy, setBusy] = useState(null);
+  const show = async g => {
+    setBusy(g.id);
+    try {
+      setView({ pgn: g.src === 'bc' ? await collectionPgn(g) : await masterPgn(g.id, token), game: g });
+    } catch (err) {
+      onError('Die Partie konnte nicht geladen werden.');
+    }
+    setBusy(null);
+  };
+  return { view, setView, busy, show };
+}
+
+/**
+ * Kompakte Partienliste unter dem Brett (wie in ChessBase): füllt den freien Platz, scrollt innen. Gleiche
+ * Reihenfolge und Filter wie im Reiter „Partien“.
+ */
+function BoardGames({ fen, token, orientation, settings, setSettings, onPlayLine, onAll }) {
+  const [cur, setState] = useModelGames(fen, token, true);
+  const { view, setView, busy, show } = useGameView(token, msg => setState(s => ({ ...s, partial: msg })));
+  const { sort, list } = pickGames(cur, settings);
+  const SORT_NAME = { rel: 'nach Relevanz', date: 'neueste zuerst', we: 'nach Elo Weiß', be: 'nach Elo Schwarz' };
+  return html`<div class="board-games"><div class="bg-inner">
+    <div class="bg-head small">
+      <b>Partien</b>
+      <span class="muted">${cur && cur.games ? SORT_NAME[sort] : 'lädt …'}</span>
+      <span class="grow"></span>
+      <button class="link small" onClick=${onAll} title="Reiter „Partien“: sortieren, filtern, Quellen">Sortieren / Filter</button>
+      <button class="link small muted" onClick=${() => setSettings({ boardGames: false })} title="Partien unter dem Brett ausblenden (wieder einschalten im Reiter „Partien“)">✕</button>
+    </div>
+    ${cur && (cur.error || cur.partial) && html`<div class="muted small bg-msg">${cur.error || cur.partial}</div>`}
+    <div class="bg-list">
+      ${cur && cur.games && (list.length
+        ? html`<table class="games-table compact"><tbody>
+            ${list.map(g => html`<tr class=${busy === g.id ? 'busy' : ''} onClick=${() => show(g)} title=${[`${g.white.name} – ${g.black.name}`, g.event, g.speed, fmtDate(g)].filter(Boolean).join(' · ')}>
+              <td class="pl">${shortName(g.white.name)}</td><td class="right elo">${g.white.rating || ''}</td>
+              <td class="pl">${shortName(g.black.name)}</td><td class="right elo">${g.black.rating || ''}</td>
+              <td class="nowrap">${RESULT[g.winner] || '½-½'}</td>
+              <td class="nowrap">${g.san ? moveText(fen, g.san) : html`<span class="muted">Ende</span>`}</td>
+              <td class="nowrap muted right">${fmtShort(g)}</td>
+            </tr>`)}
+          </tbody></table>`
+        : html`<div class="muted small bg-msg">Keine Partien von Spitzenspielern mit dieser Stellung.</div>`)}
+    </div>
+  </div>
+  ${view && html`<${GameViewer} pgn=${view.pgn} game=${view.game} fen=${fen} orientation=${orientation} onClose=${() => setView(null)}
+    onTake=${ucis => { setView(null); onPlayLine(ucis); }} />`}
+  </div>`;
+}
+
+function ModelGamesPanel({ fen, token, orientation, active, settings, setSettings, onPlayLine }) {
+  const [cur, setState] = useModelGames(fen, token, active);
+  const { view, setView, busy, show } = useGameView(token, msg => setState(s => ({ ...s, partial: msg })));
+  const { sort, minElo, slowOnly, list } = pickGames(cur, settings);
+
+
   const head = (k, label, title, cls = '') => html`<th class=${`sortable ${cls} ${sort === k ? 'on' : ''}`} title=${title} onClick=${() => setSettings({ gamesSort: sort === k && k !== 'rel' ? 'rel' : k })}>${label}${sort === k ? ' ▾' : ''}</th>`;
   return html`<div class="card stack tight games-panel">
     <div class="row between">
@@ -1332,6 +1393,7 @@ function ModelGamesPanel({ fen, token, orientation, active, settings, setSetting
         Bis ${GAMES_FROM - 1}: Auswahl der stärksten Meisterpartien von Lichess.
         Partien ab ${GAMES_FROM}: Lichess-Übertragungen, Lizenz CC BY-SA 4.0.
       </p>
+      <label class="check small"><input type="checkbox" checked=${settings.boardGames !== false} onChange=${e => setSettings({ boardGames: e.target.checked })} /> Partien auch unter dem Brett zeigen</label>
       ${!token && html`<p class="muted small">Für die Meisterpartien bis ${GAMES_FROM - 1} ist die Lichess-Anmeldung nötig (siehe Reiter „Datenbank“).</p>`}
     `}
     ${view && html`<${GameViewer} pgn=${view.pgn} game=${view.game} fen=${fen} orientation=${orientation} onClose=${() => setView(null)}

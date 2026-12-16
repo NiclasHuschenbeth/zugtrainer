@@ -31,7 +31,8 @@ function device(name) {
     },
   };
   d.update = fn => { d.db = { ...d.db, ...(typeof fn === 'function' ? fn(d.db) : fn) }; };
-  d.sync = (server, now) => runSync({ getDb: () => d.db, update: d.update, remote: server.remote, userId: 'u1', now });
+  d.courseOk = () => false;
+  d.sync = (server, now) => runSync({ getDb: () => d.db, update: d.update, remote: server.remote, userId: 'u1', now, courseOk: id => d.courseOk(id) });
   return d;
 }
 
@@ -141,6 +142,48 @@ export async function run() {
   await E.sync(S3, 66000);
   ok(E.db.settings.coursesRemoved && E.db.settings.coursesRemoved['473844-basis'] === true, '10) Gelöschter Kurs ist auf dem anderen Gerät vermerkt');
   ok(S3.reps.size === 0, '10) Auch nach dem Löschen liegt kein Kurs im Konto');
+
+  // 11) Selbst bearbeitete Kurse kommen über das Konto auf andere Geräte
+  const S4 = fakeServer();
+  const F = device('F');
+  const G = device('G');
+  const H = device('H'); // Kurs dort nicht freigeschaltet
+  const KC = 'course-999-speed';
+  const kurs = (t, extra = {}) => ({ ...rep(KC, 'Speed', t), courseVersion: 3, ...extra });
+  F.courseOk = G.courseOk = () => true;
+  F.db.repertoires = [kurs(70000)];
+  G.db.repertoires = [kurs(70500)];
+  await F.sync(S4, 71000);
+  ok(S4.reps.size === 0, '11) Unbearbeiteter Kurs bleibt aus dem Konto');
+  F.update(cur => ({ repertoires: [{ ...kurs(72000, { pristine: false }), chapters: [{ name: 'K1', startFen: 'x', children: [] }, { name: 'Neu', startFen: 'x', children: [] }] }] }));
+  await F.sync(S4, 73000);
+  ok(S4.reps.has(KC) && S4.reps.get(KC).data.chapters.length === 2, '11) Bearbeiteter Kurs liegt im Konto');
+  await G.sync(S4, 74000);
+  const g = G.db.repertoires.find(r => r.id === KC);
+  ok(g && g.chapters.length === 2 && g.pristine === false, '11) Zweites Gerät hat das neue Kapitel');
+  ok(G.db.repertoires.length === 1, '11) Keine Kopie angelegt');
+  await H.sync(S4, 74500);
+  ok(!H.db.repertoires.some(r => r.id === KC), '11) Ohne Freischaltung kommt der bearbeitete Kurs nicht');
+  H.courseOk = () => true;
+  H.update(cur => ({ repertoires: [{ ...kurs(74600), locked: true, chapters: [] }] }));
+  await H.sync(S4, 74700);
+  ok(H.db.repertoires[0].locked && S4.reps.get(KC).data.chapters.length === 2, '11) Gesperrter Kurs wird weder geholt noch hochgeladen');
+  // G bearbeitet weiter, F bekommt es
+  G.update(cur => ({ repertoires: cur.repertoires.map(r => (r.id === KC ? { ...r, name: 'Speed2', updatedAt: 75000 } : r)) }));
+  await G.sync(S4, 75500);
+  await F.sync(S4, 76000);
+  ok(F.db.repertoires.find(r => r.id === KC).name === 'Speed2', '11) Weitere Änderungen kommen an');
+  // F nimmt die Originalfassung wieder an -> Konto-Kopie gelöscht, G kehrt ebenfalls zurück, Karten bleiben
+  F.update(cur => ({ progress: { [KC]: { 'k|e4': card(1, 76100) } } }));
+  await F.sync(S4, 76200);
+  F.update(cur => ({ repertoires: [kurs(77000, { pristine: true, revertedAt: 77000 })] }));
+  await F.sync(S4, 77500);
+  ok(S4.reps.get(KC).deleted === true && S4.cards.size === 1, '11) Rückkehr zum Original löscht die Kopie, nicht den Lernstand');
+  await G.sync(S4, 78000);
+  const g2 = G.db.repertoires.find(r => r.id === KC);
+  ok(g2 && g2.pristine === true && g2.courseVersion === 0, '11) Anderes Gerät kehrt ebenfalls zum Original zurück');
+  await F.sync(S4, 78500);
+  ok(F.db.repertoires.find(r => r.id === KC).chapters.length === 1, '11) Gerät mit Original bleibt beim Original');
 
   const failed = results.filter(x => !x.ok);
   return { passed: results.length - failed.length, total: results.length, failed, all: results.map(x => (x.ok ? '✓ ' : '✗ ') + x.msg) };

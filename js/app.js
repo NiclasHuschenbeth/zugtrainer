@@ -136,6 +136,7 @@ function App() {
     setBoardPrefs({ showDests: st.showDests !== false, anim: st.anim !== false, input: st.moveInput || 'both', onResize: px => setSettings({ boardPx: px }) });
   }, [st && st.boardTheme, st && st.boardSize, st && st.boardPx, st && st.showDests, st && st.anim, st && st.moveInput]);
   const syncing = useRef(false);
+  const entitledIds = useRef(null); // freigeschaltete Kurs-IDs (Set), sobald der Server sie einmal geliefert hat
   const again = useRef(false);
   const timer = useRef(null);
   const watching = useRef(false);
@@ -168,6 +169,7 @@ function App() {
       // Deshalb gilt: jede Änderung an einem Kurs in der Datenbank braucht version + 1.
       const list = await fetchCourseVersions();
       setEntitled(list);
+      entitledIds.current = new Set(list.map(r => String(r.id)));
       setAccess(list.length ? 'ok' : 'none');
       saveAccess(accountRef.current, list.length > 0);
       let cur = dbRef.current;
@@ -315,7 +317,7 @@ function App() {
       update(c => {
         const mine = c.repertoires.find(r => r.id === id);
         if (!mine) return {};
-        const next = { ...mine, chapters: fresh, courseVersion: row.version || 1, pristine: true, updateAvailable: undefined, updatedAt: Date.now() };
+        const next = { ...mine, chapters: fresh, courseVersion: row.version || 1, pristine: true, revertedAt: Date.now(), updateAvailable: undefined, updatedAt: Date.now() };
         if (row.key_solutions && Object.keys(row.key_solutions).length) next.keySolutions = row.key_solutions;
         if (row.videos && Object.keys(row.videos).length) next.videos = row.videos;
         return {
@@ -373,10 +375,15 @@ function App() {
     let ok = false;
     try {
       const remote = await supabaseRemote(acc.userId);
-      await runSync({ getDb: () => dbRef.current, update: fn => update(fn, { fromSync: true }), remote, userId: acc.userId, keysOf: chapterKeysOf });
+      const knewCourses = !!entitledIds.current;
+      // Bearbeitete Kurse aus dem Konto nur übernehmen, wenn der Kurs hier freigeschaltet ist
+      const courseOk = id => !!(entitledIds.current && entitledIds.current.has(String(id).slice('course-'.length)));
+      const res = await runSync({ getDb: () => dbRef.current, update: fn => update(fn, { fromSync: true }), remote, userId: acc.userId, keysOf: chapterKeysOf, courseOk });
       setSyncStatus('idle');
       ok = true;
       reportLogin(acc, await preloadCourses());
+      // Freischaltungen waren beim Abgleich noch unbekannt: bearbeitete Kurse jetzt nachholen
+      if (!knewCourses && entitledIds.current && res.courseRows) again.current = true;
     } catch (err) {
       console.error('Abgleich fehlgeschlagen', err);
       setSyncStatus('error');
@@ -557,6 +564,7 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
     setAccountState(null);
     setAccess('unknown');
     saveAccess(null, false);
+    entitledIds.current = null;
     update({ repertoires: [], progress: {}, activity: { goal: 20, days: {} }, sync: emptySync() }, { fromSync: true });
     setSyncStatus('idle');
     firstLogin.current = false;

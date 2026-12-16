@@ -7,7 +7,11 @@
 //   Repertoires:     der zuletzt gespeicherte Stand; wurde dasselbe Repertoire auf zwei Geräten
 //                    seit dem letzten Abgleich geändert, bleibt der ältere Stand als Kopie erhalten.
 //   Gelöschtes:      wird als gelöscht markiert (sonst käme es vom anderen Gerät zurück).
-//   Kurse:           der Kursinhalt bleibt auf dem Gerät, nur der Lernfortschritt wird abgeglichen.
+//   Kurse:           unbearbeitete Kurse holt jedes Gerät selbst aus der Kurs-Tabelle, nur der Lernfortschritt wird
+//                    abgeglichen. Selbst bearbeitete Kurse (pristine === false) liegen wie eigene Repertoires im Konto;
+//                    andere Geräte übernehmen sie nur, wenn der Kurs dort freigeschaltet ist (courseOk). Gesperrte Kurse
+//                    werden weder hoch- noch heruntergeladen. Wer zur Originalfassung zurückkehrt (revertedAt),
+//                    markiert die Kopie im Konto als gelöscht, ohne den Lernfortschritt anzufassen.
 //   Zurückgesetzt:   settings.resets merkt sich, wann ein Repertoire oder Kapitel auf null gesetzt wurde;
 //                    ältere Karten werden dann verworfen (auch die vom Server und von anderen Geräten).
 
@@ -21,6 +25,30 @@ export const repTime = r => r.updatedAt || r.createdAt || 1;
 // (preloadCourses in app.js). Abgeglichen wird nur ihr Lernfortschritt (Karten).
 export const isCourseId = id => String(id).startsWith('course-');
 const cardTime = c => (c && c.at) || 1;
+/** Selbst bearbeiteter, freigeschalteter Kurs: wird wie ein eigenes Repertoire ins Konto gespeichert. */
+export const editedCourse = r => !!r && isCourseId(r.id) && r.pristine === false && !r.locked;
+const courseKey = id => String(id).slice('course-'.length);
+const courseRemoved = (cur, id) => !!((cur.settings && cur.settings.coursesRemoved) || {})[courseKey(id)];
+
+/**
+ * Was passiert mit einem Kurs-Eintrag aus dem Konto? -> 'pull' | 'push' | 'revert' | 'revertLocal' | null
+ * courseOk(id) sagt, ob der Kurs auf diesem Gerät freigeschaltet ist (false/undefined = nicht oder noch unbekannt).
+ */
+function courseAction(cur, m, l, courseOk) {
+  if (l && l.locked) return null;
+  if (m.deleted) {
+    if (!editedCourse(l)) return null;
+    return repTime(l) <= m.updated_at ? 'revertLocal' : 'push';
+  }
+  if (!l) return !courseRemoved(cur, m.id) && courseOk(m.id) ? 'pull' : null;
+  if (editedCourse(l)) {
+    if (m.updated_at > repTime(l)) return 'pull';
+    return repTime(l) > m.updated_at ? 'push' : null;
+  }
+  // Unbearbeiteter Kurs auf diesem Gerät
+  if ((l.revertedAt || 0) > m.updated_at) return 'revert';
+  return courseOk(m.id) ? 'pull' : null;
+}
 
 /** Zurücksetzungen zweier Stände vereinen: je Repertoire und Kapitel gilt der spätere Zeitpunkt. */
 export function mergeResets(a = {}, b = {}) {
@@ -65,12 +93,16 @@ const pickSettings = s => {
 };
 
 /** Welche Repertoires müssen vom Server geladen werden? (nur anhand der Metadaten) */
-export function planDownloads(cur, meta) {
+export function planDownloads(cur, meta, courseOk = () => false) {
   const local = new Map(cur.repertoires.map(r => [r.id, r]));
   const tomb = cur.sync.tombstones || {};
   const need = [];
   for (const m of meta) {
-    if (m.deleted || isCourseId(m.id)) continue;
+    if (isCourseId(m.id)) {
+      if (courseAction(cur, m, local.get(m.id), courseOk) === 'pull') need.push(m.id);
+      continue;
+    }
+    if (m.deleted) continue;
     const l = local.get(m.id);
     if (tomb[m.id] !== undefined) {
       if (tomb[m.id] < m.updated_at) need.push(m.id);
@@ -84,17 +116,35 @@ export function planDownloads(cur, meta) {
  * snap = { profile, meta: [{id, updated_at, deleted}], data: { [id]: repertoireObjekt }, cards: [...] }
  * -> { patch, push } ; patch = geänderte Felder von cur, push = was zum Server hochgeladen werden muss.
  */
-export function merge(cur, snap, now, newId = () => crypto.randomUUID(), keysOf = () => null) {
+export function merge(cur, snap, now, newId = () => crypto.randomUUID(), keysOf = () => null, courseOk = () => false) {
   const tomb = { ...(cur.sync.tombstones || {}) };
   let reps = [...cur.repertoires];
   let progress = { ...cur.progress };
-  const push = { reps: [], deletes: [], cards: [], profile: null };
+  const push = { reps: [], deletes: [], reverts: [], cards: [], profile: null };
+  let coursesAdded = false;
   const force = new Set(); // Repertoires, deren Karten immer hochgeladen werden (z. B. Kopien)
   const metaById = new Map(snap.meta.map(m => [m.id, m]));
   const byId = () => new Map(reps.map(r => [r.id, r]));
 
   for (const m of snap.meta) {
-    if (isCourseId(m.id)) continue;
+    if (isCourseId(m.id)) {
+      const l = byId().get(m.id);
+      const act = courseAction(cur, m, l, courseOk);
+      if (act === 'push') push.reps.push(l);
+      else if (act === 'revert') push.reverts.push({ id: m.id, ts: l.revertedAt });
+      else if (act === 'revertLocal') {
+        // Auf einem anderen Gerät zur Originalfassung zurückgekehrt: hier ebenso (Version 0 = beim Kursabruf neu laden)
+        reps = reps.map(r => (r.id === m.id ? { ...r, pristine: true, courseVersion: 0, updateAvailable: undefined, updatedAt: m.updated_at } : r));
+      } else if (act === 'pull' && snap.data[m.id]) {
+        const incoming = { ...snap.data[m.id], pristine: false, locked: undefined, updateAvailable: undefined, updatedAt: m.updated_at };
+        if (l) reps = reps.map(r => (r.id === m.id ? { ...incoming, updateAvailable: r.updateAvailable } : r));
+        else {
+          reps.push(incoming);
+          coursesAdded = true;
+        }
+      }
+      continue;
+    }
     const l = byId().get(m.id);
     if (m.deleted) {
       if (l && repTime(l) <= m.updated_at) {
@@ -133,7 +183,11 @@ export function merge(cur, snap, now, newId = () => crypto.randomUUID(), keysOf 
   }
   // Lokal vorhanden, auf dem Server unbekannt
   for (const l of cur.repertoires) {
-    if (metaById.has(l.id) || isCourseId(l.id)) continue;
+    if (metaById.has(l.id)) continue;
+    if (isCourseId(l.id)) {
+      if (editedCourse(l)) push.reps.push(l);
+      continue;
+    }
     if (tomb[l.id] !== undefined) delete tomb[l.id]; // lokal gelöscht, nie hochgeladen
     else push.reps.push(l);
   }
@@ -203,13 +257,13 @@ export function merge(cur, snap, now, newId = () => crypto.randomUUID(), keysOf 
   }
 
   return {
-    patch: { repertoires: reps, progress, activity, settings, sync: { ...cur.sync, tombstones: tomb, cardsPull: maxAt } },
+    patch: { repertoires: reps, progress, activity, settings, sync: { ...cur.sync, tombstones: tomb, cardsPull: coursesAdded ? 0 : maxAt } },
     push,
   };
 }
 
 /** Ein kompletter Abgleich. `update(fn)` wendet fn(aktuellerStand) => Patch an und gibt nichts zurück. */
-export async function runSync({ getDb, update, remote, userId, now = Date.now(), keysOf }) {
+export async function runSync({ getDb, update, remote, userId, now = Date.now(), keysOf, courseOk = () => false }) {
   const start = now;
   const first = getDb();
   if (first.sync.userId && first.sync.userId !== userId) throw new Error('Anderes Konto auf diesem Gerät');
@@ -219,13 +273,13 @@ export async function runSync({ getDb, update, remote, userId, now = Date.now(),
     remote.listReps(),
     remote.pullCards(Math.max(0, (first.sync.cardsPull || 0) - DAY)),
   ]);
-  const need = planDownloads(first, meta);
+  const need = planDownloads(first, meta, courseOk);
   const data = need.length ? await remote.getReps(need) : {};
   const snap = { profile, meta, data, cards };
 
   let out;
   update(cur => {
-    const r = merge(cur, snap, start, undefined, keysOf);
+    const r = merge(cur, snap, start, undefined, keysOf, courseOk);
     out = r.push;
     return r.patch;
   });
@@ -233,6 +287,7 @@ export async function runSync({ getDb, update, remote, userId, now = Date.now(),
   if (out.reps.length) {
     await remote.putReps(out.reps.map(r => ({ id: r.id, data: r, updated_at: repTime(r), deleted: false })));
   }
+  for (const d of out.reverts) await remote.putReps([{ id: d.id, data: null, updated_at: d.ts, deleted: true }]);
   for (const d of out.deletes) {
     await remote.putReps([{ id: d.id, data: null, updated_at: d.ts, deleted: true }]);
     await remote.deleteCards(d.id);
@@ -245,5 +300,6 @@ export async function runSync({ getDb, update, remote, userId, now = Date.now(),
     for (const d of out.deletes) if (tomb[d.id] === d.ts) delete tomb[d.id];
     return { sync: { ...cur.sync, userId, last: start, cardsPushed: start, tombstones: tomb } };
   });
-  return { pushedReps: out.reps.length, pushedCards: out.cards.length, pulledReps: need.length, pulledCards: cards.length };
+  const courseRows = meta.filter(m => isCourseId(m.id) && !m.deleted).length;
+  return { pushedReps: out.reps.length, pushedCards: out.cards.length, pulledReps: need.length, pulledCards: cards.length, courseRows };
 }

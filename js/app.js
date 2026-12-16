@@ -307,7 +307,7 @@ function App() {
   };
 
   /** Nutzer nimmt die neue Fassung eines selbst bearbeiteten Kurses an (yes) oder behält seine eigene. */
-  const answerCourseUpdate = async (id, yes) => {
+  const answerCourseUpdate = async (id, yes, keepCopy = false) => {
     if (!yes) return update(c => ({ repertoires: c.repertoires.map(r => (r.id === id ? { ...r, updateAvailable: undefined } : r)) }));
     setCourseBusy(id);
     try {
@@ -317,15 +317,26 @@ function App() {
       update(c => {
         const mine = c.repertoires.find(r => r.id === id);
         if (!mine) return {};
-        const next = { ...mine, chapters: fresh, courseVersion: row.version || 1, pristine: true, revertedAt: Date.now(), updateAvailable: undefined, updatedAt: Date.now() };
+        const now = Date.now();
+        const next = { ...mine, chapters: fresh, courseVersion: row.version || 1, pristine: true, revertedAt: now, updateAvailable: undefined, updatedAt: now };
+        // Bisherige, selbst bearbeitete Fassung als eigenes Repertoire behalten (ohne Lernstand, damit nichts doppelt abgefragt wird)
+        const copy = keepCopy && {
+          id: crypto.randomUUID(),
+          name: `${mine.name} (meine Fassung)`,
+          color: mine.color,
+          chapters: structuredClone(mine.chapters),
+          ...(mine.keySolutions ? { keySolutions: mine.keySolutions } : {}),
+          createdAt: now,
+          updatedAt: now,
+        };
         if (row.key_solutions && Object.keys(row.key_solutions).length) next.keySolutions = row.key_solutions;
         if (row.videos && Object.keys(row.videos).length) next.videos = row.videos;
         return {
-          repertoires: c.repertoires.map(r => (r.id === id ? next : r)),
+          repertoires: [...c.repertoires.map(r => (r.id === id ? next : r)), ...(copy ? [copy] : [])],
           ...(sameChapters(mine.chapters, fresh) ? {} : { settings: dropRanges(c.settings, [id]) }),
         };
       });
-      setCourseNote([row.name]);
+      setCourseNote(keepCopy ? { names: [row.name], copy: true } : [row.name]);
     } catch (err) {
       console.warn('Kurs konnte nicht aktualisiert werden', err);
       alert('Die neue Fassung konnte gerade nicht geladen werden. Bitte später noch einmal versuchen.');
@@ -1073,7 +1084,13 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
       onDelete=${doDelete}
     />`}
     ${note}
-    ${courseNote &&
+    ${courseNote && courseNote.copy &&
+    html`<div class="login-note found" role="status">
+      <span><b>„${courseNote.names[0]}“ ist jetzt auf dem neuesten Stand.</b> Deine bisherige Fassung findest du als eigenes Repertoire
+        „${courseNote.names[0]} (meine Fassung)“. Von dort kannst du deine Änderungen übernehmen. Dein Lernfortschritt ist erhalten geblieben.</span>
+      <button class="btn ghost small" onClick=${() => setCourseNote(null)}>Schließen</button>
+    </div>`}
+    ${courseNote && !courseNote.copy &&
     html`<div class="login-note found" role="status">
       <span><b>${courseNote.length === 1 ? `Der Kurs „${courseNote[0]}“ wurde` : `${courseNote.length} Kurse wurden`} aktualisiert.</b>${courseNote.length > 1 ? ' ' + courseNote.join(', ') + '.' : ''} Dein Lernfortschritt ist erhalten geblieben.</span>
       <button class="btn ghost small" onClick=${() => setCourseNote(null)}>Schließen</button>
@@ -1083,11 +1100,13 @@ ${game.moves.map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ')} ${gam
       .filter(r => r.updateAvailable && !r.locked)
       .map(
         r => html`<div class="login-note" role="status" key=${r.id}>
-          <span><b>Für „${r.name}“ gibt es eine neue Fassung.</b> ${r.pristine === false ? 'Du hast diesen Kurs selbst bearbeitet. ' : ''}Falls du in diesem Kurs im Editor
-            etwas geändert hast, geht das beim Aktualisieren verloren. Dein Lernfortschritt bleibt.</span>
+          <span><b>Für „${r.name}“ gibt es eine neue Fassung.</b> Du hast diesen Kurs selbst bearbeitet. Beim Aktualisieren wird deine
+            Fassung durch die neue ersetzt. Wenn du willst, behalten wir deine bisherige Fassung als eigenes Repertoire
+            „${r.name} (meine Fassung)“. So geht nichts verloren und du kannst deine Änderungen übertragen. Dein Lernfortschritt bleibt in jedem Fall.</span>
           <span class="row">
-            <button class="btn primary small" disabled=${courseBusy === r.id} onClick=${() => answerCourseUpdate(r.id, true)}>${courseBusy === r.id ? 'Lädt …' : 'Aktualisieren'}</button>
-            <button class="btn ghost small" disabled=${courseBusy === r.id} onClick=${() => answerCourseUpdate(r.id, false)}>Meine Fassung behalten</button>
+            <button class="btn primary small" disabled=${courseBusy === r.id} onClick=${() => answerCourseUpdate(r.id, true, true)}>${courseBusy === r.id ? 'Lädt …' : 'Aktualisieren und meine Fassung behalten'}</button>
+            <button class="btn ghost small" disabled=${courseBusy === r.id} onClick=${() => answerCourseUpdate(r.id, true)}>Aktualisieren ohne Kopie</button>
+            <button class="btn ghost small" disabled=${courseBusy === r.id} onClick=${() => answerCourseUpdate(r.id, false)}>Nur meine Fassung behalten</button>
           </span>
         </div>`,
       )}

@@ -62,6 +62,14 @@ export async function collectionGames(fen) {
   return { total: e[0], games };
 }
 
+/** Zahl der Partien der Sammlung mit dieser Stellung (0, wenn keine). */
+export async function collectionCount(fen) {
+  const h = fnv64(keyOf(fen));
+  const shard = await getJson(`pos/${h.slice(0, 3)}.json`);
+  const e = shard && shard[h.slice(3)];
+  return e ? e[0] : 0;
+}
+
 /** PGN einer Partie der Sammlung. */
 export async function collectionPgn(game) {
   const chunk = await getJson(`moves/${Math.floor(game.gid / 200)}.json`);

@@ -140,6 +140,17 @@ export async function masterGamesList(fen, token, until, years = 4) {
   return list;
 }
 
+/** Züge der Meisterdatenbank in einem Zeitraum (für den Trend) -> { white, draws, black, moves: [{ san, white, draws, black }] } */
+export async function masterMoves(fen, token, since, until) {
+  const key = `moves|${since}|${until}|${fen}`;
+  if (gamesCache.has(key)) return gamesCache.get(key);
+  const q = new URLSearchParams({ fen, moves: '15', topGames: '0', since: String(since), until: String(until) });
+  const p = explorerGet(`masters?${q}`, token).then(res => res.json());
+  gamesCache.set(key, p);
+  p.catch(() => gamesCache.delete(key));
+  return p;
+}
+
 /** PGN einer Meisterpartie. */
 export async function masterPgn(id, token) {
   return (await explorerGet(`masters/pgn/${encodeURIComponent(id)}`, token)).text();

@@ -8,8 +8,8 @@ import { makeUci, parseSquare, parseUci } from 'chessops/util.js';
 import { moveKeys, moveLabel, moveText, posFromFen, turnOf, whiteLabel } from '../lib/repertoire.js';
 import { downloadPgn, toPgn } from '../lib/pgnexport.js';
 import { StockfishEngine, formatScore } from '../lib/engine.js';
-import { PRESETS, SPEEDS, explore, masterGamesList, masterPgn, speedKey, startLogin } from '../lib/lichess.js';
-import { GAMES_FROM, collectionGames, collectionPgn } from '../lib/collection.js';
+import { PRESETS, SPEEDS, explore, masterGamesList, masterMoves, masterPgn, speedKey, startLogin } from '../lib/lichess.js';
+import { GAMES_FROM, collectionCount, collectionGames, collectionPgn } from '../lib/collection.js';
 import { cdbMoves, cdbQueue, formatCloud } from '../lib/chessdb.js';
 import { lineText, scanCoverage } from '../lib/coverage.js';
 import { parsePgn, startingPosition } from 'chessops/pgn.js';
@@ -332,8 +332,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
   const fens = [chapter.startFen, ...trail.map(n => n.fen)];
   const known = hits.length ? fens.length - 1 : lastKnown(refReps, fens);
   // Die Zeile unter dem Brett nur, wenn die Repertoire-Züge nicht ohnehin in Übersicht oder Reiter „Repertoires“ zu sehen sind
-  const refShown = panelOpen && (infoTab === 'overview' || infoTab === 'refs');
-  const boardGames = !narrow && settings.boardGames !== false;
+  const boardGames = !narrow; // Partien unter dem Brett (am Handy fehlt dort der Platz: Reiter „Partien“)
   const headInMoves = free && !narrow; // Analyse: „Speichern / Öffnen · Neu“ steht in der Kopfzeile der Notation
   const lastText = known > 0 ? `nach ${moveText(known > 1 ? trail[known - 2].fen : chapter.startFen, trail[known - 1].san)}` : 'ab der Ausgangsstellung';
   const playSan = san => playMove(parseSan(posFromFen(fen), san));
@@ -394,6 +393,7 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
         ${[['queen', 'Dame'], ['rook', 'Turm'], ['bishop', 'Läufer'], ['knight', 'Springer']].map(([r, t]) => html`<button class="btn small" onClick=${() => choosePromo(r)}>${t}</button>`)}
         <button class="btn small ghost" onClick=${() => setPromo(null)}>Abbrechen</button>
       </div>`}
+      <div class="nav-wrap">
       <div class="row nav">
         <button class="btn small" onClick=${() => setPath([])} title="Zum Anfang (↑)">⏮</button>
         <button class="btn small" onClick=${back} title="Zug zurück (←)">◀</button>
@@ -402,17 +402,16 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
         <button class="btn small" onClick=${() => setFlipped(!flipped)} title="Brett drehen (F)">⇅ Drehen</button>
         ${onScrim && html`<button class="btn small" onClick=${() => onScrim({ fen: chapter.startFen, sans: trail.map(n => n.san), color: orient, at: fen })} title="Eine Testpartie gegen Lichess-Spieler, Maia oder Stockfish ab dieser Stellung spielen">▶ Testpartie ab hier</button>`}
         <label class="check small" title="Zeigt die Züge, die an dieser Stelle schon im Repertoire stehen, als Pfeile"><input type="checkbox" checked=${arrows} onChange=${e => setSettings({ varArrows: e.target.checked })} /> Pfeile</label>
-        ${boardGames && html`<button class=${`btn small ${fenOpen ? 'on' : ''}`} aria-expanded=${fenOpen} onClick=${() => setFenOpen(!fenOpen)} title="FEN der Stellung und PGN anzeigen, kopieren oder laden">FEN / PGN</button>`}
+        ${!narrow && html`<button class=${`btn small ${fenOpen ? 'on' : ''}`} aria-expanded=${fenOpen} onClick=${() => setFenOpen(!fenOpen)} title="FEN und PGN: kopieren, herunterladen oder eine Stellung laden">Teilen ▾</button>`}
       </div>
-      ${(!boardGames || fenOpen) && html`<${FenRow} fen=${fen} free=${free} onLoad=${loadFen} />
-      <${PgnRow} rep=${w} chapter=${chapter} />`}
-      ${refReps.length > 0 && !refShown && (hits.length > 0 || known >= 0) && html`<div class="ref-line small" title="Züge aus deinen Repertoires in dieser Stellung (Details im Reiter „Repertoires“)">
-        ${hits.length
-          ? hits.map(h => html`<span class="ref-item"><span class="muted">${h.rep.name}:</span>${' '}${h.moves.length
-              ? html`${h.moves.slice(0, 3).map((m, i) => html`${i ? ' ' : ''}<button class=${`link ref-move ${m.main && m.own ? 'main' : ''}`} onClick=${() => playSan(m.san)}>${moveText(fen, m.san)}</button>`)}${h.moves.length > 3 && html`${' '}<button class="link muted" title="Alle Züge im Reiter „Repertoires“" onClick=${() => { setTab('refs'); if (!narrow && !panelOpen) setSettings({ edPanel: true }); }}>+${h.moves.length - 3}</button>`}`
-              : html`<span class="muted">Variante endet</span>`}</span>`)
-          : html`<span class="muted">Nicht mehr im Repertoire (zuletzt ${lastText})</span>`}
-      </div>`}
+      ${narrow
+        ? html`<${FenRow} fen=${fen} free=${free} onLoad=${loadFen} /><${PgnRow} rep=${w} chapter=${chapter} />`
+        : fenOpen && html`<div class="share-pop">
+            <${FenRow} fen=${fen} free=${free} onLoad=${loadFen} />
+            <${PgnRow} rep=${w} chapter=${chapter} />
+            <button class="link small muted share-close" onClick=${() => setFenOpen(false)}>Schließen</button>
+          </div>`}
+      </div>
       ${boardGames && html`<${BoardGames} fen=${fen} token=${settings.lichessToken} orientation=${orient} settings=${settings} setSettings=${setSettings} onPlayLine=${playLine}
         onAll=${() => { setTab('games'); if (!panelOpen) setSettings({ edPanel: true }); }} />`}
     </div>
@@ -921,6 +920,63 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, kn
   const list = [...rows.values()];
   const cloudNote = cloud.fen === fen && cloud.error ? 'zurzeit nicht erreichbar' : cloud.fen === fen && cloud.data && cloud.data.status === 'unknown' ? 'kennt diese Stellung nicht' : '';
   const loadingDb = token && active && db.fen !== fen;
+
+  // Trend: Anteil jedes Zuges an den Spitzenpartien seit GAMES_FROM (eigene Sammlung, über die Stellung nach dem Zug)
+  // gegenüber den Meisterpartien der fünf Jahre davor (Lichess, nur mit Anmeldung).
+  const [trend, setTrend] = useState({ fen: null, data: null });
+  const sansKey = list.map(r => r.san).join(' ');
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    const t = setTimeout(async () => {
+      const before = token ? await masterMoves(fen, token, GAMES_FROM - 5, GAMES_FROM - 1).catch(() => null) : null;
+      const sans = [...new Set([...(sansKey ? sansKey.split(' ') : []), ...(before ? before.moves.map(m => m.san) : [])])];
+      const pos0 = posFromFen(fen);
+      const childFen = san => {
+        const pos = pos0.clone();
+        const mv = parseSan(pos, san);
+        if (!mv) return null;
+        pos.play(mv);
+        return makeFen(pos.toSetup());
+      };
+      let counts;
+      try {
+        counts = await Promise.all([collectionCount(fen), ...sans.map(san => { const f = childFen(san); return f ? collectionCount(f) : 0; })]);
+      } catch {
+        counts = null;
+      }
+      if (!live) return;
+      const nowParent = counts ? counts[0] : 0;
+      const nowSum = counts ? counts.slice(1).reduce((a, b) => a + b, 0) : 0;
+      const nowTotal = Math.max(nowParent, nowSum); // Zugumstellungen können die Summe über die Stellungszahl heben
+      const beforeTotal = before ? before.white + before.draws + before.black : 0;
+      const map = {};
+      sans.forEach((san, i) => {
+        const b = before && before.moves.find(m => m.san === san);
+        map[san] = {
+          nowN: counts ? counts[i + 1] : 0,
+          now: nowTotal ? counts[i + 1] / nowTotal : null,
+          before: beforeTotal ? (b ? b.white + b.draws + b.black : 0) / beforeTotal : null,
+        };
+      });
+      setTrend({ fen, data: { map, nowTotal, beforeTotal } });
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [fen, active, token, sansKey]);
+  const tr = trend.fen === fen && trend.data && trend.data.nowTotal >= 10 ? trend.data : null;
+  const trendCell = san => {
+    const x = tr && tr.map[san];
+    if (!x || x.now == null) return html`<span class="muted">–</span>`;
+    const pct = Math.round(x.now * 100);
+    const diff = x.before != null && tr.beforeTotal >= 20 ? (x.now - x.before) * 100 : null;
+    const title = `${GAMES_FROM}: ${pct} % von ${tr.nowTotal.toLocaleString('de-DE')} Spitzenpartien` +
+      (x.before != null ? ` · ${GAMES_FROM - 5}–${GAMES_FROM - 1}: ${Math.round(x.before * 100)} % von ${tr.beforeTotal.toLocaleString('de-DE')} Meisterpartien` : ' · Vergleich mit früheren Jahren nur mit Lichess-Anmeldung');
+    return html`<span class="trend" title=${title}>${pct} %${diff != null && Math.abs(diff) >= 4
+      ? html` <b class=${diff > 0 ? 'up' : 'down'}>${diff > 0 ? '↑' : '↓'}</b>` : ''}</span>`;
+  };
   const loadingCloud = cloudOn && active && cloud.fen !== fen;
 
   return html`<div class="card stack tight overview">
@@ -943,6 +999,7 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, kn
             ${cloudOn && html`<th class="right">Cloud</th>`}
             ${token && html`<th class="right">Partien</th>`}
             ${token && html`<th class="wide nowrap" title="Weiß gewinnt / Remis / Schwarz gewinnt, in Prozent">Weiß / Remis / Schwarz</th>`}
+            ${tr && html`<th class="right nowrap" title=${`Wie oft dieser Zug ${GAMES_FROM} in Spitzenpartien gespielt wurde (Elo-Schnitt ab 2200). Pfeil: deutlich häufiger oder seltener als ${GAMES_FROM - 5}–${GAMES_FROM - 1}.`}>Trend ${GAMES_FROM}</th>`}
             ${hasRefs && html`<th>Repertoire</th>`}
           </tr></thead>
           <tbody>
@@ -955,6 +1012,7 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, kn
                 ${cloudOn && html`<td class="right">${r.cloud ? html`<b class=${r.cloud.cp >= 0 ? 'ev w' : 'ev b'}>${formatCloud(r.cloud.cp)}</b>` : html`<span class="muted">–</span>`}</td>`}
                 ${token && html`<td class="right muted" title=${g && total ? `${Math.round((n / total) * 100)} % der Partien` : ''}>${g ? fmt(n) : '–'}</td>`}
                 ${token && html`<td class="wide">${g ? html`<${WdlBar} w=${g.white} d=${g.draws} b=${g.black} />` : ''}</td>`}
+                ${tr && html`<td class="right nowrap">${trendCell(r.san)}</td>`}
                 ${hasRefs && html`<td class="ov-rep small">${r.reps.map((x, i) => html`${i ? ', ' : ''}<span class=${x.main ? '' : 'muted'} title=${x.main ? 'Hauptzug' : ''}>✓ ${x.name}</span>`)}</td>`}
               </tr>`;
             })}
@@ -1280,7 +1338,7 @@ function useModelGames(fen, token, active) {
 
 /** Filter und Reihenfolge aus den Einstellungen (gemeinsam für den Reiter und die Liste unter dem Brett). */
 function pickGames(cur, settings) {
-  const sort = SORTS[settings.gamesSort] ? settings.gamesSort : 'rel';
+  const sort = SORTS[settings.gamesOrder] ? settings.gamesOrder : 'rel'; // neuer Name: alte Einstellung „gamesSort“ (Datum) gilt nicht mehr
   const minElo = MIN_ELO.includes(settings.gamesMinElo) ? settings.gamesMinElo : 2200;
   const slowOnly = !!settings.gamesSlow;
   const list = cur && cur.games
@@ -1315,19 +1373,23 @@ function BoardGames({ fen, token, orientation, settings, setSettings, onPlayLine
   const [cur, setState] = useModelGames(fen, token, true);
   const { view, setView, busy, show } = useGameView(token, msg => setState(s => ({ ...s, partial: msg })));
   const { sort, list } = pickGames(cur, settings);
-  const SORT_NAME = { rel: 'nach Relevanz', date: 'neueste zuerst', we: 'nach Elo Weiß', be: 'nach Elo Schwarz' };
   return html`<div class="board-games"><div class="bg-inner">
     <div class="bg-head small">
       <b>Partien</b>
-      <span class="muted">${cur && cur.games ? SORT_NAME[sort] : 'lädt …'}</span>
+      ${!cur && html`<span class="muted">lädt …</span>`}
       <span class="grow"></span>
-      <button class="link small" onClick=${onAll} title="Reiter „Partien“: sortieren, filtern, Quellen">Sortieren / Filter</button>
-      <button class="link small muted" onClick=${() => setSettings({ boardGames: false })} title="Partien unter dem Brett ausblenden (wieder einschalten im Reiter „Partien“)">✕</button>
+      <${GamesFilter} settings=${settings} setSettings=${setSettings} />
+      <button class="link small muted" onClick=${onAll} title="Größere Liste mit Turnier und Quellen (Reiter „Partien“)">⤢</button>
     </div>
     ${cur && (cur.error || cur.partial) && html`<div class="muted small bg-msg">${cur.error || cur.partial}</div>`}
     <div class="bg-list">
       ${cur && cur.games && (list.length
-        ? html`<table class="games-table compact"><tbody>
+        ? html`<table class="games-table compact">
+            <thead><tr>
+              <th>Weiß</th>${sortHead(sort, setSettings, 'we', 'Elo', 'right')}<th>Schwarz</th>${sortHead(sort, setSettings, 'be', 'Elo', 'right')}
+              <th></th><th>Zug</th>${sortHead(sort, setSettings, 'date', 'Datum', 'right')}
+            </tr></thead>
+            <tbody>
             ${list.map(g => html`<tr class=${busy === g.id ? 'busy' : ''} onClick=${() => show(g)} title=${[`${g.white.name} – ${g.black.name}`, g.event, g.speed, fmtDate(g)].filter(Boolean).join(' · ')}>
               <td class="pl">${shortName(g.white.name)}</td><td class="right elo">${g.white.rating || ''}</td>
               <td class="pl">${shortName(g.black.name)}</td><td class="right elo">${g.black.rating || ''}</td>
@@ -1344,24 +1406,37 @@ function BoardGames({ fen, token, orientation, settings, setSettings, onPlayLine
   </div>`;
 }
 
+/** Spaltenkopf zum Sortieren; nochmal klicken: zurück zur Relevanz. */
+const sortHead = (sort, setSettings, k, label, cls = '') => html`<th class=${`sortable ${cls} ${sort === k ? 'on' : ''}`}
+  title=${sort === k ? 'Wieder nach Relevanz sortieren' : `Nach ${k === 'date' ? 'Datum (neueste zuerst)' : k === 'we' ? 'Elo von Weiß' : 'Elo von Schwarz'} sortieren`}
+  onClick=${() => setSettings({ gamesOrder: sort === k ? 'rel' : k })}>${label}${sort === k ? ' ▾' : ''}</th>`;
+
+/** Reihenfolge, Elo-Schnitt und „nur klassisch“ (Reiter „Partien“ und Liste unter dem Brett). */
+function GamesFilter({ settings, setSettings }) {
+  const { sort, minElo, slowOnly } = pickGames(null, settings);
+  return html`<span class="row games-filter">
+    <select class="auto small" value=${sort} onChange=${e => setSettings({ gamesOrder: e.target.value })} title="Reihenfolge: Relevanz = starke Spieler und neue Partien oben">
+      <option value="rel">Relevanz</option><option value="date">Neueste</option><option value="we">Elo Weiß</option><option value="be">Elo Schwarz</option>
+    </select>
+    <select class="auto small" value=${minElo} onChange=${e => setSettings({ gamesMinElo: +e.target.value })} title="Elo-Schnitt beider Spieler mindestens">
+      ${MIN_ELO.map(v => html`<option value=${v}>ab ${v}</option>`)}
+    </select>
+    <label class="check small" title="Schnellschach- und Blitzpartien ausblenden"><input type="checkbox" checked=${slowOnly} onChange=${e => setSettings({ gamesSlow: e.target.checked })} /> klassisch</label>
+  </span>`;
+}
+
 function ModelGamesPanel({ fen, token, orientation, active, settings, setSettings, onPlayLine }) {
   const [cur, setState] = useModelGames(fen, token, active);
   const { view, setView, busy, show } = useGameView(token, msg => setState(s => ({ ...s, partial: msg })));
   const { sort, minElo, slowOnly, list } = pickGames(cur, settings);
 
 
-  const head = (k, label, title, cls = '') => html`<th class=${`sortable ${cls} ${sort === k ? 'on' : ''}`} title=${title} onClick=${() => setSettings({ gamesSort: sort === k && k !== 'rel' ? 'rel' : k })}>${label}${sort === k ? ' ▾' : ''}</th>`;
+  const head = (k, label, title, cls = '') => sortHead(sort, setSettings, k, label, cls);
   return html`<div class="card stack tight games-panel">
     <div class="row between">
       <h3 class="flat">Partien <span class="muted small">Spitzenspieler mit dieser Stellung</span></h3>
       <span class="row">
-        <select class="auto small" value=${sort} onChange=${e => setSettings({ gamesSort: e.target.value })} title="Reihenfolge der Partien">
-          <option value="rel">Relevanz</option><option value="date">Neueste zuerst</option><option value="we">Elo Weiß</option><option value="be">Elo Schwarz</option>
-        </select>
-        <select class="auto small" value=${minElo} onChange=${e => setSettings({ gamesMinElo: +e.target.value })} title="Elo-Schnitt beider Spieler mindestens">
-          ${MIN_ELO.map(v => html`<option value=${v}>ab ${v}</option>`)}
-        </select>
-        <label class="check small" title="Schnellschach- und Blitzpartien ausblenden"><input type="checkbox" checked=${slowOnly} onChange=${e => setSettings({ gamesSlow: e.target.checked })} /> nur klassisch</label>
+        <${GamesFilter} settings=${settings} setSettings=${setSettings} />
       </span>
     </div>
     ${active && html`
@@ -1393,7 +1468,6 @@ function ModelGamesPanel({ fen, token, orientation, active, settings, setSetting
         Bis ${GAMES_FROM - 1}: Auswahl der stärksten Meisterpartien von Lichess.
         Partien ab ${GAMES_FROM}: Lichess-Übertragungen, Lizenz CC BY-SA 4.0.
       </p>
-      <label class="check small"><input type="checkbox" checked=${settings.boardGames !== false} onChange=${e => setSettings({ boardGames: e.target.checked })} /> Partien auch unter dem Brett zeigen</label>
       ${!token && html`<p class="muted small">Für die Meisterpartien bis ${GAMES_FROM - 1} ist die Lichess-Anmeldung nötig (siehe Reiter „Datenbank“).</p>`}
     `}
     ${view && html`<${GameViewer} pgn=${view.pgn} game=${view.game} fen=${fen} orientation=${orientation} onClose=${() => setView(null)}

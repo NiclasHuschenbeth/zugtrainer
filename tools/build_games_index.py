@@ -97,6 +97,71 @@ def sans_of(text):
     return [x.rstrip('!?') for x in body.split() if x not in ('1-0', '0-1', '1/2-1/2', '*')]
 
 
+# Spieltag aus dem Lichess-Zeitplan der Runde: Das Date-Feld der Übertragungen ist oft der Tag, an dem die Übertragung
+# angelegt wurde (z. B. WM 2026: alle Partien „11.11.“). Zwischenspeicher rounds.json (Runde -> JJJJMMTT, 0 = unbekannt)
+# wird mitveröffentlicht und beim nächsten Lauf wiederverwendet, damit nur neue Turniere abgefragt werden.
+API = 'https://lichess.org/api/broadcast/'
+UA = {'User-Agent': 'zugtrainer-partien (github.com/NiclasHuschenbeth/zugtrainer-partien)', 'Accept': 'application/json'}
+
+
+def api_get(url):
+    import urllib.request, urllib.error
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+                time.sleep(0.25)
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                return None
+            if e.code == 429:
+                time.sleep(65)
+                continue
+            time.sleep(5)
+        except Exception:
+            time.sleep(5)
+    raise RuntimeError('Lichess nicht erreichbar: ' + url)
+
+
+def ymd(ms):
+    return int(time.strftime('%Y%m%d', time.gmtime(ms / 1000))) if ms else 0
+
+
+def round_dates(urls, cache_path, budget):
+    """urls: Runden-ID -> BroadcastURL. Liefert Runden-ID -> JJJJMMTT (0 = unbekannt)."""
+    cache = {}
+    if cache_path and os.path.exists(cache_path):
+        try:
+            cache = json.load(open(cache_path, encoding='utf-8'))
+        except ValueError:
+            cache = {}
+    start, asked = time.time(), 0
+    for rid, url in urls.items():
+        if rid in cache:
+            continue
+        if time.time() - start > budget:
+            print('Zeitlimit für Rundendaten erreicht, Rest beim nächsten Lauf', flush=True)
+            break
+        parts = url.split('/')
+        if len(parts) < 7:
+            cache[rid] = 0
+            continue
+        try:
+            r = api_get(API + '/'.join(parts[4:7]))
+            t = r and api_get(API + r['tour']['id'])
+        except (RuntimeError, KeyError, TypeError):
+            continue  # später nochmal versuchen
+        asked += 1
+        for x in ((t or {}).get('rounds') or []) + ([r['round']] if r else []):
+            if x.get('id'):
+                cache[x['id']] = ymd(x.get('startsAt'))
+        cache.setdefault(rid, 0)
+    print(f'Rundendaten: {asked} Turniere abgefragt, {len(cache)} Runden bekannt', flush=True)
+    if cache_path:
+        json.dump(cache, open(cache_path, 'w', encoding='utf-8'), separators=(',', ':'))
+    return cache
+
+
 def main():
     out, files = sys.argv[1], sys.argv[2:]
     t0 = time.time()
@@ -104,6 +169,7 @@ def main():
     players, events = {}, {}
     meta = {'w': [], 'we': [], 'b': [], 'be': [], 'r': [], 'd': [], 'e': [], 'tc': []}
     moves = []
+    rounds = []  # je Partie die Runden-ID der Übertragung
     seen = set()
     positions = collections.defaultdict(list)  # key -> [(gid, nächster Zug in SAN oder '')]
 
@@ -167,6 +233,7 @@ def main():
             meta['e'].append(eid(tags.get('Event', '?')))
             meta['tc'].append(speed(tags.get('TimeControl'), tags.get('Event', '')))
             moves.append(' '.join(sans))
+            rounds.append((tags.get('BroadcastURL') or '').rstrip('/'))
             positions[pos_key(chess.Board())].append((gid, sans[0]))
             for ply, k in enumerate(keys, 1):
                 positions[k].append((gid, sans[ply] if ply < len(sans) else ''))
@@ -175,6 +242,21 @@ def main():
     # Ausgabe
     os.makedirs(out + '/pos', exist_ok=True)
     os.makedirs(out + '/moves', exist_ok=True)
+    # Spieltag aus dem Rundenplan (falls bekannt) statt des Date-Felds
+    # stärkste Turniere zuerst, falls das Zeitlimit nicht für alle reicht
+    best = {}
+    for g, u in enumerate(rounds):
+        if u:
+            best[u] = max(best.get(u, 0), meta['we'][g] + meta['be'][g])
+    urls = {u.split('/')[-1]: u for u in sorted(best, key=lambda u: -best[u])}
+    cache = round_dates(urls, os.environ.get('ROUNDS'), float(os.environ.get('ROUNDS_BUDGET', '4200')))
+    fixed = 0
+    for g, u in enumerate(rounds):
+        d = cache.get(u.split('/')[-1], 0) if u else 0
+        if d and d != meta['d'][g]:
+            meta['d'][g] = d
+            fixed += 1
+    print(f'Datum aus Rundenplan korrigiert: {fixed}', flush=True)
     m = {'players': list(players), 'events': list(events), **{k: v if k != 'tc' else ''.join(c or '-' for c in v) for k, v in meta.items()}}
     json.dump(m, open(out + '/meta.json', 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     for c in range(0, len(moves), CHUNK):

@@ -1356,9 +1356,10 @@ const saveEvents = () => {
   }
 };
 const eventOf = g => g.event || M_EVENTS.get(g.id) || '';
-const isSlow = g => g.speed !== 'Blitz' && g.speed !== 'Schnellschach' && !FAST_EVENT.test(eventOf(g)) && (g.src !== 'm' || M_EVENTS.has(g.id));
+// Im Zweifel drin lassen: nur was erkennbar Schnell- oder Blitzschach ist, fliegt raus
+const isSlow = g => g.speed !== 'Blitz' && g.speed !== 'Schnellschach' && !FAST_EVENT.test(eventOf(g));
 
-/** Lädt die Turniernamen der stärksten Meisterpartien nach (nur für „nur klassisch“, höchstens 40 je Stellung). */
+/** Lädt die Turniernamen der relevantesten Meisterpartien nach (nur bei „klassisch“, höchstens 40 je Stellung), damit Blitz- und Schnellturniere erkannt werden. */
 function useMasterEvents(games, on, token) {
   const [, bump] = useReducer(x => x + 1, 0);
   useEffect(() => {
@@ -1373,7 +1374,7 @@ function useMasterEvents(games, on, token) {
             const m = (await masterPgn(g.id, token)).match(/\[Event "([^"]*)"\]/);
             M_EVENTS.set(g.id, m ? m[1] : '');
           } catch {
-            // nicht erreichbar: bleibt ausgeblendet
+            // nicht erreichbar: Partie bleibt drin
           }
         }));
         saveEvents();

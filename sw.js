@@ -1,6 +1,6 @@
 // Service Worker: macht den Zugtrainer offline nutzbar.
 // VERSION und FILES werden vor dem Hochladen automatisch gesetzt (siehe README, "Vor dem Hochladen").
-const VERSION = '8c42ff5d2d';
+const VERSION = '4414920942';
 const FILES = [
   "./",
   ".gitignore",

@@ -889,7 +889,8 @@ main { padding-bottom: 64px; }
 /* Partienliste im Analysebrett (Reiter „Partien“) */
 .games-scroll { max-height: 26rem; overflow: auto; }
 .games-table td, .games-table th { padding: .3rem .45rem; font-size: .88rem; white-space: nowrap; }
-.games-table td.pl { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; }
+.games-table td.pl { max-width: 9rem; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.games-table td.elo { font-variant-numeric: tabular-nums; }
 .games-table tbody tr { cursor: pointer; }
 .games-table tbody tr:hover { background: var(--panel2); }
 .games-table tbody tr.busy { opacity: .6; }

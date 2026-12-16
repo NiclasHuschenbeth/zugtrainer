@@ -932,9 +932,9 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, kn
       ? html`<table class="table explorer ov-table">
           <thead><tr>
             <th>Zug</th>
+            ${cloudOn && html`<th class="right">Cloud</th>`}
             ${token && html`<th class="right">Partien</th>`}
             ${token && html`<th class="wide nowrap" title="Weiß gewinnt / Remis / Schwarz gewinnt, in Prozent">Weiß / Remis / Schwarz</th>`}
-            ${cloudOn && html`<th class="right">Cloud</th>`}
             ${hasRefs && html`<th>Repertoire</th>`}
           </tr></thead>
           <tbody>
@@ -944,9 +944,9 @@ function OverviewPanel({ fen, settings, setSettings, returnTo, hits, hasRefs, kn
               const p = x => `${(x / n) * 100}%`;
               return html`<tr onClick=${() => onPlay(r.san)} title="Zug spielen">
                 <td><b>${moveText(fen, r.san)}</b></td>
+                ${cloudOn && html`<td class="right">${r.cloud ? html`<b class=${r.cloud.cp >= 0 ? 'ev w' : 'ev b'}>${formatCloud(r.cloud.cp)}</b>` : html`<span class="muted">–</span>`}</td>`}
                 ${token && html`<td class="right muted" title=${g && total ? `${Math.round((n / total) * 100)} % der Partien` : ''}>${g ? fmt(n) : '–'}</td>`}
                 ${token && html`<td class="wide">${g ? html`<${WdlBar} w=${g.white} d=${g.draws} b=${g.black} />` : ''}</td>`}
-                ${cloudOn && html`<td class="right">${r.cloud ? html`<b class=${r.cloud.cp >= 0 ? 'ev w' : 'ev b'}>${formatCloud(r.cloud.cp)}</b>` : html`<span class="muted">–</span>`}</td>`}
                 ${hasRefs && html`<td class="ov-rep small">${r.reps.map((x, i) => html`${i ? ', ' : ''}<span class=${x.main ? '' : 'muted'} title=${x.main ? 'Hauptzug' : ''}>✓ ${x.name}</span>`)}</td>`}
               </tr>`;
             })}
@@ -1196,8 +1196,30 @@ export function CoveragePanel({ rep, settings, setSettings, onJump }) {
 const RESULT = { white: '1-0', black: '0-1' };
 const MIN_ELO = [2200, 2400, 2600];
 const fmtDate = g => (g.date ? `${g.date.slice(6, 8)}.${g.date.slice(4, 6)}.${g.date.slice(0, 4)}` : g.month ? `${g.month.slice(5, 7)}/${g.month.slice(0, 4)}` : String(g.year || ''));
+const fmtShort = g => (g.date ? `${g.date.slice(6, 8)}.${g.date.slice(4, 6)}.${g.date.slice(2, 4)}` : g.month ? `${g.month.slice(5, 7)}/${g.month.slice(2, 4)}` : String(g.year || '')); // Tabelle: Jahr zweistellig
 const sortDate = g => (g.date ? +g.date : g.month ? +g.month.replace('-', '') * 100 : (g.year || 0) * 10000);
 const avgElo = g => ((g.white.rating || 0) + (g.black.rating || 0)) / 2;
+/** „Weiß, Fabiano“ -> „Weiß, F.“ (Platz für die Elo); Namen ohne Komma bleiben, wie sie sind. */
+const shortName = n => {
+  const m = String(n || '').match(/^([^,]+),\s*(\S)/);
+  return m ? `${m[1].trim()}, ${m[2]}.` : String(n || '');
+};
+/**
+ * Relevanz wie in ChessBase: starke Spieler oben, neue Partien oben. Elo-Schnitt minus 10 Punkte je Monat Alter,
+ * Schnellschach -40, Blitz -80. Beispiel: 2750 vor einem Jahr (2630) liegt vor 2550 von diesem Monat.
+ */
+const NOW_MONTHS = (() => { const d = new Date(); return d.getFullYear() * 12 + d.getMonth() + 1; })();
+const relevance = g => {
+  const d = sortDate(g);
+  const age = d ? Math.max(0, NOW_MONTHS - (Math.floor(d / 10000) * 12 + (Math.floor(d / 100) % 100 || 6))) : 60;
+  return avgElo(g) - 10 * age - (g.speed === 'Schnellschach' ? 40 : g.speed === 'Blitz' ? 80 : 0);
+};
+const SORTS = {
+  rel: (a, b) => relevance(b) - relevance(a),
+  date: (a, b) => sortDate(b) - sortDate(a) || avgElo(b) - avgElo(a),
+  we: (a, b) => (b.white.rating || 0) - (a.white.rating || 0) || sortDate(b) - sortDate(a),
+  be: (a, b) => (b.black.rating || 0) - (a.black.rating || 0) || sortDate(b) - sortDate(a),
+};
 
 /**
  * Partien von Spitzenspielern mit der aktuellen Stellung: bis 2025 aus der Lichess-Meisterdatenbank (Auswahl der
@@ -1208,7 +1230,7 @@ function ModelGamesPanel({ fen, token, orientation, active, settings, setSetting
   const [state, setState] = useState({ fen: null, games: null, total: 0, error: '', partial: '' });
   const [view, setView] = useState(null); // { pgn, game }
   const [busy, setBusy] = useState(null);
-  const sort = settings.gamesSort === 'elo' ? 'elo' : 'date';
+  const sort = SORTS[settings.gamesSort] ? settings.gamesSort : 'rel';
   const minElo = MIN_ELO.includes(settings.gamesMinElo) ? settings.gamesMinElo : 2200;
   const slowOnly = !!settings.gamesSlow;
 
@@ -1265,13 +1287,16 @@ function ModelGamesPanel({ fen, token, orientation, active, settings, setSetting
   const list = cur && cur.games
     ? cur.games
         .filter(g => avgElo(g) >= minElo && (!slowOnly || (g.speed !== 'Blitz' && g.speed !== 'Schnellschach')))
-        .sort((a, b) => (sort === 'elo' ? avgElo(b) - avgElo(a) || sortDate(b) - sortDate(a) : sortDate(b) - sortDate(a) || avgElo(b) - avgElo(a)))
+        .sort(SORTS[sort])
     : [];
-  const head = (k, label, title) => html`<th class=${`sortable ${sort === k ? 'on' : ''}`} title=${title} onClick=${() => setSettings({ gamesSort: k })}>${label}${sort === k ? ' ▾' : ''}</th>`;
+  const head = (k, label, title, cls = '') => html`<th class=${`sortable ${cls} ${sort === k ? 'on' : ''}`} title=${title} onClick=${() => setSettings({ gamesSort: sort === k && k !== 'rel' ? 'rel' : k })}>${label}${sort === k ? ' ▾' : ''}</th>`;
   return html`<div class="card stack tight games-panel">
     <div class="row between">
       <h3 class="flat">Partien <span class="muted small">Spitzenspieler mit dieser Stellung</span></h3>
       <span class="row">
+        <select class="auto small" value=${sort} onChange=${e => setSettings({ gamesSort: e.target.value })} title="Reihenfolge der Partien">
+          <option value="rel">Relevanz</option><option value="date">Neueste zuerst</option><option value="we">Elo Weiß</option><option value="be">Elo Schwarz</option>
+        </select>
         <select class="auto small" value=${minElo} onChange=${e => setSettings({ gamesMinElo: +e.target.value })} title="Elo-Schnitt beider Spieler mindestens">
           ${MIN_ELO.map(v => html`<option value=${v}>ab ${v}</option>`)}
         </select>
@@ -1285,24 +1310,25 @@ function ModelGamesPanel({ fen, token, orientation, active, settings, setSetting
       ${cur && cur.games && (list.length
         ? html`<div class="games-scroll"><table class="table games-table">
             <thead><tr>
-              <th>Weiß</th><th>Schwarz</th><th>Erg.</th><th>Zug</th>
-              ${head('date', 'Datum', 'Nach Datum sortieren (neueste zuerst)')}
-              ${head('elo', 'Elo ⌀', 'Nach Elo-Schnitt sortieren')}
+              <th>Weiß</th>${head('we', 'Elo', 'Nach Elo von Weiß sortieren (nochmal klicken: Relevanz)', 'right')}
+              <th>Schwarz</th>${head('be', 'Elo', 'Nach Elo von Schwarz sortieren (nochmal klicken: Relevanz)', 'right')}
+              <th>Erg.</th><th>Zug</th>
+              ${head('date', 'Datum', 'Nach Datum sortieren, neueste zuerst (nochmal klicken: Relevanz)')}
             </tr></thead>
             <tbody>
               ${list.map(g => html`<tr class=${busy === g.id ? 'busy' : ''} onClick=${() => show(g)} title=${[g.event, g.speed].filter(Boolean).join(' · ') || 'Partie ansehen'}>
-                <td class="pl" title=${g.white.name}><b>${g.white.name}</b> <span class="muted">${g.white.rating}</span></td>
-                <td class="pl" title=${g.black.name}><b>${g.black.name}</b> <span class="muted">${g.black.rating}</span></td>
+                <td class="pl" title=${g.white.name}>${shortName(g.white.name)}</td><td class="right elo">${g.white.rating || ''}</td>
+                <td class="pl" title=${g.black.name}>${shortName(g.black.name)}</td><td class="right elo">${g.black.rating || ''}</td>
                 <td class="nowrap">${RESULT[g.winner] || '½-½'}</td>
                 <td class="nowrap">${g.san ? moveText(fen, g.san) : html`<span class="muted">Ende</span>`}</td>
-                <td class="nowrap muted">${fmtDate(g)}</td>
-                <td class="right muted">${Math.round(avgElo(g))}</td>
+                <td class="nowrap muted" title=${fmtDate(g)}>${fmtShort(g)}</td>
               </tr>`)}
             </tbody>
           </table></div>`
         : html`<div class="muted small">Keine Partien mit dieser Stellung${minElo > 2200 || slowOnly ? ' (Filter beachten)' : ''}.</div>`)}
       <p class="muted small">
         ${cur && cur.total > 0 ? `Seit ${GAMES_FROM}: ${cur.total.toLocaleString('de-DE')} Partie${cur.total === 1 ? '' : 'n'} (Elo-Schnitt ab 2200)${cur.games.filter(g => g.src === 'bc').length < cur.total ? ', gezeigt werden die stärksten und neuesten' : ''}. ` : ''}
+        ${sort === 'rel' ? 'Relevanz: starke Spieler und neue Partien oben (Elo-Schnitt, je Monat Alter etwas weniger). ' : ''}Elo-Filter: Schnitt beider Spieler.
         Bis ${GAMES_FROM - 1}: Auswahl der stärksten Meisterpartien von Lichess.
         Partien ab ${GAMES_FROM}: Lichess-Übertragungen, Lizenz CC BY-SA 4.0.
       </p>

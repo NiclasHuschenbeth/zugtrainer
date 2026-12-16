@@ -122,7 +122,9 @@ def main():
             if len(sans) < 10:
                 st['zu kurz'] += 1
                 continue
-            dup = (tags.get('White'), tags.get('Black'), ' '.join(sans[:60]))
+            # Doppelt: gleiche Spieler, gleicher Tag, gleiche ersten 30 Halbzüge (dieselbe Partie läuft oft in mehreren Übertragungen,
+            # teils unvollständig)
+            dup = (tags.get('White'), tags.get('Black'), tags.get('Date') or tags.get('UTCDate'), ' '.join(sans[:30]))
             if dup in seen:
                 st['doppelt'] += 1
                 continue

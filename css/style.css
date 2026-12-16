@@ -609,8 +609,9 @@ main.wide:has(> .editor.v2) { padding-top: 12px; padding-bottom: 12px; }
 .games-table.compact tr { cursor: pointer; }
 .games-table.compact tr:hover td { background: var(--bg); }
 .games-table.compact td.pl { max-width: 7.5rem; }
-.editor.v2.with-games .row.nav { flex-wrap: nowrap; gap: 4px; }
-.editor.v2.with-games .row.nav .check { white-space: nowrap; }
+.editor.v2 .row.nav { gap: 4px; }
+.editor.v2 .row.nav .btn.on { border-color: var(--primary); color: var(--primary); }
+.editor.v2 .row.nav .btn[aria-expanded] { margin-left: auto; } /* Teilen rechts */
 .ed-head.in-moves { display: flex; flex: none !important; padding: 0 !important; min-height: 0; overflow: visible; justify-content: flex-end; }
 .ed-head.in-moves > .row.between > .row { margin-left: auto; } /* Brett + Pfeiltasten + FEN + Repertoire-Zeile: ist die Spalte höher, wächst der Editor mit (nie über die Fußzeile) */
 .editor.v2 .editor-side { contain: size; min-height: 0; gap: 6px; overflow: hidden; } /* rechte Seite bestimmt die Höhe nicht mit, sie scrollt innen */
@@ -922,3 +923,11 @@ main { padding-bottom: 64px; }
 .games-table th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
 .games-table th.sortable.on { color: var(--primary); }
 .tree .mv.here { outline: 1px dashed var(--primary); }
+/* Schmale Liste unter kleinem Brett: Namen kürzer, Kopfzeile ohne Überschrift, nichts quer scrollen */
+.board-games { container-type: inline-size; }
+.bg-list { overflow-x: hidden; }
+@container (max-width: 520px) {
+  .bg-head > b { display: none; }
+  .games-table.compact td.pl { max-width: 5.6rem; }
+  .games-table.compact td, .games-table.compact th { padding-left: 3px; padding-right: 3px; }
+}

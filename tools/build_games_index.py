@@ -67,12 +67,22 @@ def elo(t, k):
         return 0
 
 
-def speed(tc):
+# Turniernamen, die auf Schnell- oder Blitzschach deuten (viele Übertragungen haben keine Bedenkzeit-Angabe)
+BLITZ_EVENT = re.compile(r'blitz|bullet|armageddon|speed ?chess|titled', re.I)
+RAPID_EVENT = re.compile(r'rapid|rápid|schnell|tie-?break|play-?offs?|esports|\b960\b|freestyle|chess ?com open', re.I)
+
+
+def speed(tc, event=''):
+    if BLITZ_EVENT.search(event):
+        return 'b'
+    if RAPID_EVENT.search(event):
+        return 's'
     m = re.match(r'(\d+)\+', tc or '')
     if not m:
         return ''
     v = int(m.group(1))
-    v = v / 60 if v >= 300 else v  # mal Sekunden (1800+3), mal Minuten (90+30)
+    # Angabe mal in Sekunden (1800+3, 180+2), mal in Minuten (90+30, 120+30): ab 150 sind es Sekunden
+    v = v / 60 if v >= 150 else v
     return 'b' if v < 10 else 's' if v < 60 else 'k'  # Blitz, Schnell, Klassisch
 
 
@@ -155,7 +165,7 @@ def main():
             meta['r'].append(res)
             meta['d'].append(int(d) if len(d) == 8 and '?' not in d else 0)
             meta['e'].append(eid(tags.get('Event', '?')))
-            meta['tc'].append(speed(tags.get('TimeControl')))
+            meta['tc'].append(speed(tags.get('TimeControl'), tags.get('Event', '')))
             moves.append(' '.join(sans))
             positions[pos_key(chess.Board())].append((gid, sans[0]))
             for ply, k in enumerate(keys, 1):

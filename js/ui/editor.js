@@ -399,9 +399,10 @@ export function Editor({ rep, at, focus, settings, setSettings, saveRep, onExit,
         <button class="btn small" onClick=${back} title="Zug zurück (←)">◀</button>
         <button class="btn small" onClick=${forward} title="Zug vor (→)">▶</button>
         <button class="btn small" onClick=${toEnd} title="Zum Ende (↓)">⏭</button>
-        <button class="btn small" onClick=${() => setFlipped(!flipped)} title="Brett drehen (F)">⇅ Drehen</button>
-        ${onScrim && html`<button class="btn small" onClick=${() => onScrim({ fen: chapter.startFen, sans: trail.map(n => n.san), color: orient, at: fen })} title="Eine Testpartie gegen Lichess-Spieler, Maia oder Stockfish ab dieser Stellung spielen">▶ Testpartie ab hier</button>`}
-        <label class="check small" title="Zeigt die Züge, die an dieser Stelle schon im Repertoire stehen, als Pfeile"><input type="checkbox" checked=${arrows} onChange=${e => setSettings({ varArrows: e.target.checked })} /> Pfeile</label>
+        <button class="btn small" onClick=${() => setFlipped(!flipped)} title="Brett drehen (F)" aria-label="Brett drehen">⇅</button>
+        ${onScrim && html`<button class="btn small" onClick=${() => onScrim({ fen: chapter.startFen, sans: trail.map(n => n.san), color: orient, at: fen })} title="Eine Testpartie gegen Lichess-Spieler, Maia oder Stockfish ab dieser Stellung spielen">▶ Testpartie</button>`}
+        <button class=${`btn small ${arrows ? 'on' : ''}`} aria-pressed=${arrows} onClick=${() => setSettings({ varArrows: !arrows })}
+          title=${arrows ? 'Pfeile für die Repertoire-Züge ausblenden' : 'Repertoire-Züge an dieser Stelle als Pfeile zeigen'} aria-label="Pfeile">↗</button>
         ${!narrow && html`<button class=${`btn small ${fenOpen ? 'on' : ''}`} aria-expanded=${fenOpen} onClick=${() => setFenOpen(!fenOpen)} title="FEN und PGN: kopieren, herunterladen oder eine Stellung laden">Teilen ▾</button>`}
       </div>
       ${narrow
@@ -1336,6 +1337,55 @@ function useModelGames(fen, token, active) {
   return [state.fen === fen ? state : null, setState];
 }
 
+// „nur klassisch“: Bedenkzeit aus der Sammlung, dazu der Turniername (viele Übertragungen haben keine Bedenkzeit,
+// und die Lichess-Meisterpartien liefern sie gar nicht). Turniernamen der Meisterpartien kommen aus deren PGN und
+// werden gemerkt.
+const FAST_EVENT = /blitz|bullet|armageddon|speed ?chess|titled|rapid|rápid|schnell|tie-?break|play-?offs?|esports|\b960\b|freestyle|chess ?com open/i;
+const M_EVENTS = (() => {
+  try {
+    return new Map(JSON.parse(localStorage.getItem('zt-mevents') || '[]'));
+  } catch {
+    return new Map();
+  }
+})();
+const saveEvents = () => {
+  try {
+    localStorage.setItem('zt-mevents', JSON.stringify([...M_EVENTS].slice(-4000)));
+  } catch {
+    // Speicher voll: nur für diese Sitzung
+  }
+};
+const eventOf = g => g.event || M_EVENTS.get(g.id) || '';
+const isSlow = g => g.speed !== 'Blitz' && g.speed !== 'Schnellschach' && !FAST_EVENT.test(eventOf(g)) && (g.src !== 'm' || M_EVENTS.has(g.id));
+
+/** Lädt die Turniernamen der stärksten Meisterpartien nach (nur für „nur klassisch“, höchstens 40 je Stellung). */
+function useMasterEvents(games, on, token) {
+  const [, bump] = useReducer(x => x + 1, 0);
+  useEffect(() => {
+    if (!on || !games || !token) return;
+    const todo = games.filter(g => g.src === 'm' && !M_EVENTS.has(g.id)).sort(SORTS.rel).slice(0, 40);
+    if (!todo.length) return;
+    let live = true;
+    (async () => {
+      for (let i = 0; i < todo.length && live; i += 3) {
+        await Promise.all(todo.slice(i, i + 3).map(async g => {
+          try {
+            const m = (await masterPgn(g.id, token)).match(/\[Event "([^"]*)"\]/);
+            M_EVENTS.set(g.id, m ? m[1] : '');
+          } catch {
+            // nicht erreichbar: bleibt ausgeblendet
+          }
+        }));
+        saveEvents();
+        if (live) bump();
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [games, on, token]);
+}
+
 /** Filter und Reihenfolge aus den Einstellungen (gemeinsam für den Reiter und die Liste unter dem Brett). */
 function pickGames(cur, settings) {
   const sort = SORTS[settings.gamesOrder] ? settings.gamesOrder : 'rel'; // neuer Name: alte Einstellung „gamesSort“ (Datum) gilt nicht mehr
@@ -1343,7 +1393,7 @@ function pickGames(cur, settings) {
   const slowOnly = !!settings.gamesSlow;
   const list = cur && cur.games
     ? cur.games
-        .filter(g => avgElo(g) >= minElo && (!slowOnly || (g.speed !== 'Blitz' && g.speed !== 'Schnellschach')))
+        .filter(g => avgElo(g) >= minElo && (!slowOnly || isSlow(g)))
         .sort(SORTS[sort])
     : [];
   return { sort, minElo, slowOnly, list };
@@ -1372,6 +1422,7 @@ function useGameView(token, onError) {
 function BoardGames({ fen, token, orientation, settings, setSettings, onPlayLine, onAll }) {
   const [cur, setState] = useModelGames(fen, token, true);
   const { view, setView, busy, show } = useGameView(token, msg => setState(s => ({ ...s, partial: msg })));
+  useMasterEvents(cur && cur.games, !!settings.gamesSlow, token);
   const { sort, list } = pickGames(cur, settings);
   return html`<div class="board-games"><div class="bg-inner">
     <div class="bg-head small">
@@ -1390,7 +1441,7 @@ function BoardGames({ fen, token, orientation, settings, setSettings, onPlayLine
               <th></th><th>Zug</th>${sortHead(sort, setSettings, 'date', 'Datum', 'right')}
             </tr></thead>
             <tbody>
-            ${list.map(g => html`<tr class=${busy === g.id ? 'busy' : ''} onClick=${() => show(g)} title=${[`${g.white.name} – ${g.black.name}`, g.event, g.speed, fmtDate(g)].filter(Boolean).join(' · ')}>
+            ${list.map(g => html`<tr class=${busy === g.id ? 'busy' : ''} onClick=${() => show(g)} title=${[`${g.white.name} – ${g.black.name}`, eventOf(g), g.speed, fmtDate(g)].filter(Boolean).join(' · ')}>
               <td class="pl">${shortName(g.white.name)}</td><td class="right elo">${g.white.rating || ''}</td>
               <td class="pl">${shortName(g.black.name)}</td><td class="right elo">${g.black.rating || ''}</td>
               <td class="nowrap">${RESULT[g.winner] || '½-½'}</td>
@@ -1428,6 +1479,7 @@ function GamesFilter({ settings, setSettings }) {
 function ModelGamesPanel({ fen, token, orientation, active, settings, setSettings, onPlayLine }) {
   const [cur, setState] = useModelGames(fen, token, active);
   const { view, setView, busy, show } = useGameView(token, msg => setState(s => ({ ...s, partial: msg })));
+  useMasterEvents(cur && cur.games, !!settings.gamesSlow, token);
   const { sort, minElo, slowOnly, list } = pickGames(cur, settings);
 
 
@@ -1452,7 +1504,7 @@ function ModelGamesPanel({ fen, token, orientation, active, settings, setSetting
               ${head('date', 'Datum', 'Nach Datum sortieren, neueste zuerst (nochmal klicken: Relevanz)')}
             </tr></thead>
             <tbody>
-              ${list.map(g => html`<tr class=${busy === g.id ? 'busy' : ''} onClick=${() => show(g)} title=${[g.event, g.speed].filter(Boolean).join(' · ') || 'Partie ansehen'}>
+              ${list.map(g => html`<tr class=${busy === g.id ? 'busy' : ''} onClick=${() => show(g)} title=${[eventOf(g), g.speed].filter(Boolean).join(' · ') || 'Partie ansehen'}>
                 <td class="pl" title=${g.white.name}>${shortName(g.white.name)}</td><td class="right elo">${g.white.rating || ''}</td>
                 <td class="pl" title=${g.black.name}>${shortName(g.black.name)}</td><td class="right elo">${g.black.rating || ''}</td>
                 <td class="nowrap">${RESULT[g.winner] || '½-½'}</td>
